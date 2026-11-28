@@ -592,7 +592,8 @@ fun CityMapScreen(
                         modifier = Modifier.align(Alignment.TopStart).padding(start = 16.dp, top = 82.dp, end = 16.dp)
                             .clip(RoundedCornerShape(6.dp)).background(c.surface.copy(alpha = 0.85f))
                             .clickable { uri.openUri(VisicomTiles.Site) }.padding(horizontal = 6.dp, vertical = 2.dp))
-                } else Text(tr("© учасники OpenStreetMap · адреси © Візіком", "© участники OpenStreetMap · адреса © Визиком"), style = Type.tiny, color = c.muted,
+                } else Text(if (ua.svetlo.monitor.BuildConfig.OWN_DATA) tr("© учасники OpenStreetMap", "© участники OpenStreetMap")
+                    else tr("© учасники OpenStreetMap · адреси © Візіком", "© участники OpenStreetMap · адреса © Визиком"), style = Type.tiny, color = c.muted,
                     modifier = Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = if (!w.twoPane && picked != null) 8.dp else if (w.useRail) 12.dp else BottomBarSpace + 4.dp))
             }
             if (w.twoPane) {

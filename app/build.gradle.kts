@@ -6,6 +6,8 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+val ownData = (findProperty("svetlo.ownData") as String?)?.toBoolean() ?: (System.getenv("SVETLO_OWN_DATA") == "true")
+
 android {
     namespace = "ua.svetlo.monitor"
     compileSdk = 35
@@ -16,9 +18,13 @@ android {
         targetSdk = 35
         versionCode = 28
         versionName = "1.8.3"
+        // Сборка «только наши данные» (-Psvetlo.ownData=true): без подложки и адресов Visicom, без карты с нашего
+        // сервера (там адреса из базы Visicom) — только OSM, списки облэнерго и отметки жителей. Ставится рядом с основной.
+        if (ownData) { applicationId = "ua.svetlo.monitor.own"; versionNameSuffix = "-own" }
+        buildConfigField("boolean", "OWN_DATA", ownData.toString())
         // Ключ Visicom Data API (адрес дома по нажатию). Не в репозитории: свойство svetlo.visicomKey,
         // переменная SVETLO_VISICOM_KEY или строка visicomKey в keystore.properties. Без ключа функция выключена.
-        val visicomKey = (findProperty("svetlo.visicomKey") as String?) ?: System.getenv("SVETLO_VISICOM_KEY")
+        val visicomKey = if (ownData) "" else (findProperty("svetlo.visicomKey") as String?) ?: System.getenv("SVETLO_VISICOM_KEY")
             ?: ((findProperty("svetlo.keystore") as String?) ?: System.getenv("SVETLO_KEYSTORE"))?.let { f ->
                 Properties().apply { file(f).inputStream().use { load(it) } }.getProperty("visicomKey")
             } ?: ""
