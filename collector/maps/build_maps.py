@@ -114,9 +114,10 @@ def build_private(cid, tiles, region, token, out_dir):
     qf = os.path.join(tiles, "queue.json")
     subprocess.run([sys.executable, os.path.join(HERE, "gen_city_bin.py"), tiles, target, os.path.join(HERE, f"{cid}.meta.json")],
                    check=True, env={**os.environ, "QUEUE_OUT": qf})
-    queue = json.load(open(qf))
+    # Сначала жилые (prio 0); offset 0 начинает очередь заново. Сервер хранит её частями по 250 домов (одна запись D1 на часть).
+    queue = sorted(json.load(open(qf)), key=lambda q: (q.get("prio", 0), q["way"]))
     for i in range(0, len(queue), 2000):
-        r = server("PUT", f"/addr/v1/{region}/queue", token, json.dumps({"items": queue[i:i + 2000]}).encode())
+        r = server("PUT", f"/addr/v1/{region}/queue", token, json.dumps({"items": queue[i:i + 2000], "offset": i}).encode())
     if queue:
         print(f"  очередь адресов: {json.loads(r)}", flush=True)
     server("PUT", f"/maps/v1/{cid}.bin", token, open(target, "rb").read(), "application/octet-stream")
