@@ -64,17 +64,23 @@ calls = []; assert.strictEqual(await lookup(sq, fake([{}, fc(vf("3", 0, false))]
 calls = []; assert.strictEqual(await lookup(sq, fake([{}, {}, fc(vf("5", 4, false))])), "вул. Дальня, 5"); assert.deepStrictEqual(calls, ["intersect", "intersect", "near"]);
 
 // fill: дневной лимит и запись результатов (D1 подменён простым объектом).
-const kv = {}, queue = [{ region: "zaporizhia", way: 1, ring: JSON.stringify(sq) }, { region: "zaporizhia", way: 2, ring: JSON.stringify(sq) }], saved = [];
+const kv = {}, writes = [];
+let chunk = { region: "zaporizhia", n: 0, items: JSON.stringify([[1, sq, 0], [2, sq, 0]]) };
 const DB = {
   prepare(sql) { return { sql, args: [], bind(...a) { this.args = a; return this; },
-    async first() { return sql.includes("kv") ? (kv.visicom_used ? { v: kv.visicom_used } : null) : null; },
-    async all() { return { results: queue.slice(0, this.args[0]) }; } }; },
-  async batch(st) { for (const s of st) { if (s.sql.includes("INTO kv")) kv.visicom_used = s.args[0]; if (s.sql.includes("INTO addresses")) saved.push([s.args[1], s.args[2]]); } },
+    async first() { return sql.includes("kv") ? (kv.visicom_used ? { v: kv.visicom_used } : null) : chunk; } }; },
+  async batch(st) { for (const s of st) { writes.push(s); if (s.sql.includes("INTO kv")) kv.visicom_used = s.args[0]; if (s.sql.startsWith("UPDATE addr_qchunk")) chunk.items = s.args[2]; } },
 };
 const fetchFn = async () => ({ status: 200, ok: true, json: async () => fc(vf("14", 0)) });
 let r = await fill({ DB, VISICOM_KEY: "k", VISICOM_DAILY: "3" }, fetchFn);
-assert.strictEqual(r.done, 1); assert.deepStrictEqual(saved, [[1, "вул. Дальня, 14"]]);
+assert.strictEqual(r.done, 1);
+assert.strictEqual(writes.length, 3, "один запуск — три записи: счётчик, остаток очереди, найденное");
+assert.deepStrictEqual(JSON.parse(writes.find(w => w.sql.includes("addr_found")).args[2]), { 1: "вул. Дальня, 14" });
+assert.deepStrictEqual(JSON.parse(chunk.items).map(i => i[0]), [2]);
 r = await fill({ DB, VISICOM_KEY: "k", VISICOM_DAILY: "3" }, fetchFn);
 assert.strictEqual(r.skipped, "daily limit");
+writes.length = 0;
+r = await fill({ DB, VISICOM_KEY: "k", VISICOM_DAILY: "10" }, fetchFn);
+assert.strictEqual(r.done, 1); assert.ok(writes.some(w => w.sql.startsWith("DELETE FROM addr_qchunk")), "пустая часть удаляется");
 assert.strictEqual((await fill({ DB }, fetchFn)).skipped, "no key");
 console.log("visicom ok");

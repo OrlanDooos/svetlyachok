@@ -62,12 +62,19 @@ CREATE TABLE IF NOT EXISTS blobs (
   PRIMARY KEY (path, part)
 );
 
--- Дома без адреса, которые сервер ещё не спросил у Visicom. prio: 0 — жилые, 1 — прочие, 2 — мелкие постройки.
-CREATE TABLE IF NOT EXISTS addr_queue (
+-- Дома без адреса, которые сервер ещё не спросил у Visicom: частями по 250 домов, items = [[way, ring, prio], ...]
+-- в порядке prio (0 — жилые, 1 — прочие, 2 — мелкие постройки). Одна строка на часть: бесплатный D1 — 100 тыс. записей в сутки.
+CREATE TABLE IF NOT EXISTS addr_qchunk (
   region TEXT NOT NULL,
-  way    INTEGER NOT NULL,
-  ring   TEXT NOT NULL,
-  prio   INTEGER NOT NULL DEFAULT 0,
-  PRIMARY KEY (region, way)
+  n      INTEGER NOT NULL,
+  items  TEXT NOT NULL,
+  PRIMARY KEY (region, n)
 );
-CREATE INDEX IF NOT EXISTS addr_queue_prio ON addr_queue(prio, way);
+
+-- Адреса, найденные в Visicom: одна строка на область и день, items = {way id: адрес или ""}.
+CREATE TABLE IF NOT EXISTS addr_found (
+  region TEXT NOT NULL,
+  day    TEXT NOT NULL,
+  items  TEXT NOT NULL,
+  PRIMARY KEY (region, day)
+);

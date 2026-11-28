@@ -88,26 +88,31 @@ export async function fill(env, fetchFn = fetch) {
     if (!r.ok) throw new Error("visicom " + r.status);
     return r.json();
   };
-  const { results } = await env.DB.prepare("SELECT region, way, ring FROM addr_queue ORDER BY prio, way LIMIT ?1").bind(Math.ceil(budget / 1.5)).all();
-  const done = [];
-  let stop = null;
-  for (const q of results) {
+  // Очередь лежит частями по QCHUNK домов (одна строка D1 на часть), результаты — одной строкой на область и день:
+  // так запуск cron стоит 3 записи D1, сколько бы домов он ни обработал (бесплатный лимит — 100 тыс. записей в сутки).
+  const chunk = await env.DB.prepare("SELECT region, n, items FROM addr_qchunk ORDER BY n, region LIMIT 1").first();
+  if (!chunk) return { skipped: "queue empty", used };
+  const items = JSON.parse(chunk.items);
+  const found = {};
+  let taken = 0, stop = null;
+  for (const [way, ring] of items) {
     if (budget < 3) break;
     try {
-      const a = await lookup(JSON.parse(q.ring), call);
-      done.push(q);
-      q.address = a;
+      found[way] = await lookup(ring, call);
+      taken++;
     } catch (e) {
       if (e instanceof LimitError) { stop = e.message; used = daily; break; }
       stop = String(e.message || e); break;   // сеть/ошибка API — попробуем этот дом в следующий раз
     }
   }
-  const now = Math.floor(Date.now() / 1000);
+  const rest = items.slice(taken);
   const st = [env.DB.prepare("INSERT OR REPLACE INTO kv (k, v) VALUES ('visicom_used', ?1)").bind(`${day} ${used}`)];
-  for (const q of done) {
-    st.push(env.DB.prepare("INSERT OR REPLACE INTO addresses (region, way, address, source, updated) VALUES (?1, ?2, ?3, 'visicom', ?4)").bind(q.region, q.way, q.address, now));
-    st.push(env.DB.prepare("DELETE FROM addr_queue WHERE region=?1 AND way=?2").bind(q.region, q.way));
-  }
+  if (taken || !rest.length) st.push(rest.length
+    ? env.DB.prepare("UPDATE addr_qchunk SET items=?3 WHERE region=?1 AND n=?2").bind(chunk.region, chunk.n, JSON.stringify(rest))
+    : env.DB.prepare("DELETE FROM addr_qchunk WHERE region=?1 AND n=?2").bind(chunk.region, chunk.n));
+  if (taken) st.push(env.DB.prepare("INSERT INTO addr_found (region, day, items) VALUES (?1, ?2, ?3) " +
+    "ON CONFLICT (region, day) DO UPDATE SET items=json_patch(items, excluded.items)").bind(chunk.region, day, JSON.stringify(found)));
   await env.DB.batch(st);
-  return { done: done.length, found: done.filter(q => q.address).length, used, stop };
+  const done = Object.values(found);
+  return { done: done.length, found: done.filter(Boolean).length, used, stop };
 }

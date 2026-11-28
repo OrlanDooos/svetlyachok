@@ -70,6 +70,7 @@ const DATA_PATH = /^\/data\/v1\/([a-z0-9-]+\.json)$/;
 const MAPS_PATH = /^\/maps\/v1\/([a-z0-9-]+\.(?:json|bin))$/;
 const ADDR_PATH = /^\/addr\/v1\/([a-z0-9-]+)(\.json|\/queue)$/;
 const STALE_SEC = 10 * 60;      // regions.json старше — сборщик не пишет, отдаём 503
+const QCHUNK = 250;             // домов в одной строке очереди адресов
 const CHUNK = 900_000;           // D1: строка не больше ~1 МБ, большие файлы режем на части
 const MAX_MAP = 20_000_000;
 let jwks = null, jwksAt = 0;
@@ -156,19 +157,28 @@ export default {
       const t = bearer(req);
       if (!((env.ADMIN_KEY && t === env.ADMIN_KEY) || (await verifyGithubOidc(t)))) return json({ error: "forbidden" }, 403);
       if (am[2] === "/queue") {
+        // {items: [{way, ring, prio}], offset}: очередь (уже без домов с адресом, по prio) кладём частями по QCHUNK домов —
+        // одна запись D1 на часть, а не на дом. offset 0 начинает очередь области заново.
         if (req.method !== "PUT") return json({ error: "method" }, 405);
         let p; try { p = await req.json(); } catch { return json({ error: "bad json" }, 400); }
-        const items = Array.isArray(p.items) ? p.items : [];
-        const st = env.DB.prepare("INSERT OR IGNORE INTO addr_queue (region, way, ring, prio) SELECT ?1, ?2, ?3, ?4 WHERE NOT EXISTS (SELECT 1 FROM addresses WHERE region=?1 AND way=?2)");
-        const rows = items.filter(i => Number.isInteger(i.way) && Array.isArray(i.ring) && i.ring.length >= 3 && i.ring.length < 2000)
-          .map(i => st.bind(am[1], i.way, JSON.stringify(i.ring), Number(i.prio) || 0));
-        for (let i = 0; i < rows.length; i += 500) await env.DB.batch(rows.slice(i, i + 500));
-        const left = await env.DB.prepare("SELECT COUNT(*) AS n FROM addr_queue WHERE region=?1").bind(am[1]).first();
+        const offset = Number.isInteger(p.offset) && p.offset >= 0 ? p.offset : 0;
+        if (offset % QCHUNK) return json({ error: "offset must be a multiple of " + QCHUNK }, 400);
+        const items = (Array.isArray(p.items) ? p.items : [])
+          .filter(i => Number.isInteger(i.way) && Array.isArray(i.ring) && i.ring.length >= 3 && i.ring.length < 2000)
+          .map(i => [i.way, i.ring, Number(i.prio) || 0]);
+        const st = offset === 0 ? [env.DB.prepare("DELETE FROM addr_qchunk WHERE region=?1").bind(am[1])] : [];
+        const put = env.DB.prepare("INSERT OR REPLACE INTO addr_qchunk (region, n, items) VALUES (?1, ?2, ?3)");
+        for (let i = 0; i < items.length; i += QCHUNK) st.push(put.bind(am[1], (offset + i) / QCHUNK, JSON.stringify(items.slice(i, i + QCHUNK))));
+        if (st.length) await env.DB.batch(st);
+        const left = await env.DB.prepare("SELECT COALESCE(SUM(json_array_length(items)), 0) AS n FROM addr_qchunk WHERE region=?1").bind(am[1]).first();
         return json({ ok: true, queued: left.n });
       }
       if (req.method === "GET") {
-        const { results } = await env.DB.prepare("SELECT way, address, source FROM addresses WHERE region=?1").bind(am[1]).all();
+        // Найденное Visicom (одна строка на день), затем адреса, записанные явно (PUT ниже), — они главнее.
         const out = {};
+        const found = await env.DB.prepare("SELECT items FROM addr_found WHERE region=?1 ORDER BY day").bind(am[1]).all();
+        for (const r of found.results) Object.assign(out, JSON.parse(r.items));
+        const { results } = await env.DB.prepare("SELECT way, address FROM addresses WHERE region=?1").bind(am[1]).all();
         for (const r of results) out[r.way] = r.address;
         return new Response(JSON.stringify(out), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
       }
