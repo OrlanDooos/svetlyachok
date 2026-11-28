@@ -263,6 +263,17 @@ def telegram_posts(channel, hours=36, max_pages=8):
 
 
 OBLASTS = r"(вінниц|волин|дніпропетровськ|донецьк|житомир|закарпат|запорі|івано-франків|київськ|кіровоград|луганськ|львів|миколаїв|одес|полтав|рівнен|сумськ|тернопіл|харків|херсон|хмельниц|черкас|чернівец|чернігів)"
+# Разговорные названия областей («на Київщині», «на Буковині») → корень из OBLASTS.
+OBLAST_ALIASES = {"вінниччин": "вінниц", "дніпропетровщин": "дніпропетровськ", "дніпровщин": "дніпропетровськ",
+                  "донеччин": "донецьк", "прикарпат": "івано-франків", "київщин": "київськ", "кропивниччин": "кіровоград",
+                  "луганщин": "луганськ", "одещин": "одес", "сумщин": "сумськ", "хмельниччин": "хмельниц",
+                  "черкащин": "черкас", "буковин": "чернівец", "чернівеччин": "чернівец"}
+OBLASTS_ANY = "(" + "|".join(sorted(OBLAST_ALIASES, key=len, reverse=True)) + "|" + OBLASTS[1:]
+
+
+def oblasts_named(low):
+    """Корни названий областей, упомянутых в тексте (в нижнем регистре)."""
+    return {OBLAST_ALIASES.get(m, m) for m in re.findall(OBLASTS_ANY, low)}
 
 
 def telegram_attention(posts, own, now=None):
@@ -276,7 +287,7 @@ def telegram_attention(posts, own, now=None):
         if (now - when.astimezone(KYIV)) >= dt.timedelta(hours=12):
             continue
         low = text.lower()
-        named = set(re.findall(OBLASTS, low))
+        named = oblasts_named(low)
         if named and own not in named:
             continue
         if detect_mode(text):
