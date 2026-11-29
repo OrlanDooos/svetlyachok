@@ -70,6 +70,7 @@ import ua.svetlo.monitor.data.ruDayMonth
 import ua.svetlo.monitor.data.ruLong
 import ua.svetlo.monitor.ui.BottomBarSpace
 import ua.svetlo.monitor.ui.LocalWindow
+import ua.svetlo.monitor.ui.components.BackupSourcesCard
 import ua.svetlo.monitor.ui.components.DayBar
 import ua.svetlo.monitor.ui.components.Dot
 import ua.svetlo.monitor.ui.components.HourLabels
@@ -108,6 +109,11 @@ fun HomeScreen(
     val today = repo.schedule(addr.region, addr.queue, now.toLocalDate())
     val tomorrow = repo.schedule(addr.region, addr.queue, now.toLocalDate().plusDays(1))
     val supported = repo.summary(addr.region) != null
+    // Данные устарели (сборщик или сайт облэнерго не отвечает), графика нет или он неофициальный:
+    // тогда раскрываем запасные официальные источники.
+    val stale = state.updatedAt?.let { java.time.Duration.between(it, java.time.OffsetDateTime.now()).toMinutes() > 45 } ?: true
+    val backupProblem = stale || repo.summary(addr.region)?.ok == false || state.sourceNote != null ||
+        (state.lightOn == null && !state.regionOnly && !state.schedulesSuspended)
     if (LocalLargeText.current) {
         LargeHome(s, state, now, onAddresses, onSchedule, onDetail)
         return
@@ -163,13 +169,15 @@ fun HomeScreen(
         }
     }
 
+    val backup: @Composable () -> Unit = { BackupSourcesCard(addr.region, backupProblem) }
+
     if (w.twoPane) {
         Row(Modifier.fillMaxSize().padding(horizontal = w.gutter), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 header(); status()
             }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                why(); todayCard(); stats()
+                why(); todayCard(); stats(); backup()
             }
         }
     } else {
@@ -180,7 +188,7 @@ fun HomeScreen(
         ) {
             // На большом телефоне и складном экране держим колонку читаемой ширины.
             Column(Modifier.widthIn(max = 640.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                header(); status(); why(); todayCard(); stats()
+                header(); status(); why(); todayCard(); stats(); backup()
             }
         }
     }
