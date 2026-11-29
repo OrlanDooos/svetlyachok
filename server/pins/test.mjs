@@ -68,6 +68,7 @@ const kv = {}, writes = [];
 let chunk = { region: "zaporizhia", n: 0, items: JSON.stringify([[1, sq, 0], [2, sq, 0]]) };
 const DB = {
   prepare(sql) { return { sql, args: [], bind(...a) { this.args = a; return this; },
+    async run() { if (sql.includes("INTO kv")) kv.visicom_used = this.args[0]; },
     async first() { return sql.includes("kv") ? (kv.visicom_used ? { v: kv.visicom_used } : null) : chunk; } }; },
   async batch(st) { for (const s of st) { writes.push(s); if (s.sql.includes("INTO kv")) kv.visicom_used = s.args[0]; if (s.sql.startsWith("UPDATE addr_qchunk")) chunk.items = s.args[2]; } },
 };

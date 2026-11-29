@@ -72,13 +72,17 @@ export async function lookup(ring, call) {
 
 export async function fill(env, fetchFn = fetch) {
   if (!env.VISICOM_KEY) return { skipped: "no key" };
-  const day = new Date().toISOString().slice(0, 10);
+  // Сутки Visicom считаются по Киеву.
+  const day = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Kyiv" });
   const daily = Number(env.VISICOM_DAILY || 1400);
   const row = await env.DB.prepare("SELECT v FROM kv WHERE k='visicom_used'").first();
   let used = 0;
   if (row) { const [d, n] = row.v.split(" "); if (d === day) used = Number(n) || 0; }
   let budget = Math.min(PER_RUN, daily - used);
   if (budget < 3) return { skipped: "daily limit", used };
+  // Сначала резервируем запросы в базе: если D1 не пишет (лимит записей), Visicom не трогаем —
+  // иначе запросы тратятся, а найденные адреса не сохраняются.
+  await env.DB.prepare("INSERT OR REPLACE INTO kv (k, v) VALUES ('visicom_used', ?1)").bind(`${day} ${used + budget}`).run();
   const call = async (param, geom, extra = "") => {
     budget--; used++;
     const r = await fetchFn(`${API}?categories=adr_address&${param}=${encodeURIComponent(geom)}${extra}&limit=5&key=${encodeURIComponent(env.VISICOM_KEY)}`,
