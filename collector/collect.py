@@ -35,7 +35,7 @@ def log(*a):
     print(*a, file=sys.stderr, flush=True)
 
 
-def fetch(url, timeout=40, data=None, headers=None):
+def fetch(url, timeout=40, data=None, headers=None, encoding="utf-8"):
     h = {"User-Agent": UA, "Accept-Language": "uk-UA,uk;q=0.9"}
     h.update(headers or {})
     req = urllib.request.Request(url, data=data, headers=h)
@@ -43,7 +43,7 @@ def fetch(url, timeout=40, data=None, headers=None):
     for attempt in range(3):
         try:
             with urllib.request.urlopen(req, timeout=timeout) as r:
-                return r.read().decode("utf-8", "replace")
+                return r.read().decode(encoding, "replace")
         except Exception as e:  # сеть нестабильна — пробуем ещё
             last = e
             time.sleep(3 * (attempt + 1))
@@ -452,9 +452,7 @@ def channel_schedule(channels, own, source, min_queues=10):
 def zhytomyr():
     """Житомиробленерго: таблица ГПВ на сайте (цвет ячейки — отключение), кодировка cp1251."""
     url = "https://www.ztoe.com.ua/unhooking-search.php"
-    req = urllib.request.Request(url, headers={"User-Agent": UA})
-    with urllib.request.urlopen(req, timeout=40) as r:
-        page = r.read().decode("cp1251", "replace")
+    page = fetch(url, encoding="cp1251")
     days = {}
     # Каждая таблица начинается с даты в шапке над часами «00:00-00:30».
     heads = [(m.start(), m.group(1)) for m in re.finditer(r">\s*(\d{2}\.\d{2}\.\d{4})\s*<", page)
