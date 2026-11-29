@@ -42,3 +42,39 @@ CREATE TABLE IF NOT EXISTS feedback (
 );
 CREATE INDEX IF NOT EXISTS feedback_install_day ON feedback(install, created);
 CREATE INDEX IF NOT EXISTS feedback_ip_day ON feedback(ip_hash, created);
+
+-- Своя база адресов домов: дом = id контура в OSM. source: visicom (© Візіком, хранить только для работы
+-- приложения, третьим лицам не передавать), osm, pin… Пустой address — источник адреса не знает.
+CREATE TABLE IF NOT EXISTS addresses (
+  region  TEXT NOT NULL,
+  way     INTEGER NOT NULL,
+  address TEXT NOT NULL,
+  source  TEXT NOT NULL,
+  updated INTEGER NOT NULL,
+  PRIMARY KEY (region, way)
+);
+
+-- Карты домов (бинарные файлы по частям, D1 не хранит строки больше ~1 МБ).
+CREATE TABLE IF NOT EXISTS blobs (
+  path TEXT NOT NULL,
+  part INTEGER NOT NULL,
+  data BLOB NOT NULL,
+  PRIMARY KEY (path, part)
+);
+
+-- Дома без адреса, которые сервер ещё не спросил у Visicom: частями по 250 домов, items = [[way, ring, prio], ...]
+-- в порядке prio (0 — жилые, 1 — прочие, 2 — мелкие постройки). Одна строка на часть: бесплатный D1 — 100 тыс. записей в сутки.
+CREATE TABLE IF NOT EXISTS addr_qchunk (
+  region TEXT NOT NULL,
+  n      INTEGER NOT NULL,
+  items  TEXT NOT NULL,
+  PRIMARY KEY (region, n)
+);
+
+-- Адреса, найденные в Visicom: одна строка на область и день, items = {way id: адрес или ""}.
+CREATE TABLE IF NOT EXISTS addr_found (
+  region TEXT NOT NULL,
+  day    TEXT NOT NULL,
+  items  TEXT NOT NULL,
+  PRIMARY KEY (region, day)
+);
