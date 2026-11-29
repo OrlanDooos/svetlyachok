@@ -58,6 +58,9 @@ import ua.svetlo.monitor.ui.LocalWindow
 import ua.svetlo.monitor.ui.WidthClass
 import ua.svetlo.monitor.ui.components.BackHeader
 import ua.svetlo.monitor.ui.components.LegendItem
+import ua.svetlo.monitor.ui.components.EarlyLegendItem
+import ua.svetlo.monitor.ui.components.drawEarlyHatch
+import ua.svetlo.monitor.data.earlyOnSlots
 import ua.svetlo.monitor.ui.components.Pill
 import ua.svetlo.monitor.ui.components.SCard
 import ua.svetlo.monitor.ui.components.Segmented
@@ -175,6 +178,7 @@ fun DetailScheduleScreen(repo: OutageRepository, s: Settings, now: LocalDateTime
             LegendItem(Status.Green, tr("Світло є", "Свет есть"))
             LegendItem(offColor, when (mode) { RegionMode.Emergency -> tr("Відключення (аварійні)", "Отключение (аварийные)"); RegionMode.Blackout -> tr("Відключення (блекаут)", "Отключение (блэкаут)"); else -> tr("Відключення", "Отключение") })
             LegendItem(offColor.copy(alpha = 0.45f), tr("Можливо", "Возможно"))
+            EarlyLegendItem(offColor)
         }
         Text(tr("Торкніться черги, щоб побачити її години.", "Нажмите на очередь, чтобы увидеть её часы."), style = Type.caption.copy(fontWeight = FontWeight.Medium), color = c.muted, modifier = Modifier.padding(horizontal = 4.dp))
         rows.firstOrNull { it.first == picked }?.second?.let { d -> WindowsCard(picked, picked == mine, d.slots, date, offColor, nowFrac, now) }
@@ -238,6 +242,11 @@ private fun QueueTimeline(slots: List<Slot>, known: Boolean, picked: Boolean, he
             }
             i = j
         }
+        // Последние 30 минут перед включением: свет могут дать раньше.
+        earlyOnSlots(slots).forEach { k ->
+            val x0 = k * cell
+            if (x0 < visible) drawEarlyHatch(Offset(x0 + cell * 0.08f, 0f), Size(minOf(cell * 0.92f, visible - x0), size.height), CornerRadius(0f), alpha = if (picked) 1f else 0.85f)
+        }
     }
 }
 
@@ -281,7 +290,8 @@ private fun WindowsCard(queue: String, mine: Boolean, slots: List<Slot>, date: j
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(if (current) c.accentSoft else Color.Transparent).padding(horizontal = 6.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(Modifier.width(5.dp).height(22.dp).clip(CircleShape).background(when (st) { Slot.On -> Status.Green; Slot.Off -> offColor; Slot.Maybe -> offColor.copy(alpha = 0.45f) }))
                 Text("${a.hm()} – ${if (r.last == 47) "24:00" else b.hm()}", style = Type.bodyBold.copy(fontFamily = Onest, fontWeight = FontWeight.SemiBold), color = c.ink, modifier = Modifier.width(112.dp))
-                Text(when (st) { Slot.On -> tr("світло", "свет"); Slot.Off -> tr("відключення", "отключение"); Slot.Maybe -> tr("можливо", "возможно") } + " · " + halfHours(r.last - r.first + 1),
+                val earlyHint = if (st == Slot.Off && r.last < 47 && slots.getOrElse(r.last + 1) { Slot.On } == Slot.On) tr(" · можуть дати з ${b.minusMinutes(30).hm()}", " · могут дать с ${b.minusMinutes(30).hm()}") else ""
+                Text(when (st) { Slot.On -> tr("світло", "свет"); Slot.Off -> tr("відключення", "отключение"); Slot.Maybe -> tr("можливо", "возможно") } + " · " + halfHours(r.last - r.first + 1) + earlyHint,
                     style = if (current) Type.smallBold else Type.small, color = if (current) c.accent else c.ink2, modifier = Modifier.weight(1f), maxLines = 1)
             }
         }

@@ -20,6 +20,16 @@ enum class OutageType(private val titleUk: String, private val titleRu: String, 
 /** Состояние получасового слота графика. */
 enum class Slot { On, Off, Maybe }
 
+/** Сколько минут до включения по графику свет уже могут дать раньше. */
+const val EARLY_ON_MINUTES = 30
+
+/**
+ * Слоты «свет могут дать раньше»: последний получасовой слот отключения перед включением по графику.
+ * Это только подсказка, график остаётся главным.
+ */
+fun earlyOnSlots(slots: List<Slot>): Set<Int> =
+    (0 until slots.size - 1).filter { slots[it] == Slot.Off && slots[it + 1] == Slot.On }.toSet()
+
 data class DaySchedule(
     val date: LocalDate,
     /** 48 слотов по 30 минут, начиная с 00:00. */

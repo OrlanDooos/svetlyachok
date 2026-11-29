@@ -68,6 +68,7 @@ import ua.svetlo.monitor.ui.components.BackHeader
 import ua.svetlo.monitor.ui.components.DayBar
 import ua.svetlo.monitor.ui.components.Dot
 import ua.svetlo.monitor.ui.components.LegendItem
+import ua.svetlo.monitor.ui.components.EarlyLegendItem
 import ua.svetlo.monitor.ui.components.Pill
 import ua.svetlo.monitor.ui.components.SCard
 import ua.svetlo.monitor.ui.components.SectionHeader
@@ -136,6 +137,7 @@ fun ScheduleScreen(repo: OutageRepository, s: Settings, now: LocalDateTime, onRe
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
                     LegendItem(Status.Green, tr("Світло є", "Свет есть")); LegendItem(Status.Yellow, tr("Відключення", "Отключение")); LegendItem(Status.Maybe, tr("Можливо", "Возможно"))
+                    EarlyLegendItem()
                 }
                 Text(tr("Графік на завтра обленерго зазвичай публікує ввечері, ближче до 23:00. Ми перевіряємо кожні 10 хвилин і повідомимо, щойно він з'явиться.", "График на завтра облэнерго обычно публикует вечером, ближе к 23:00. Мы проверяем каждые 10 минут и сообщим, как только он появится."), style = Type.caption.copy(fontWeight = FontWeight.Medium), color = c.muted)
             }
@@ -162,7 +164,9 @@ fun ScheduleScreen(repo: OutageRepository, s: Settings, now: LocalDateTime, onRe
                                 maybe -> tr("Можливе відключення", "Возможное отключение")
                                 else -> tr("Через ${formatDuration(between(now, start))}", "Через ${formatDuration(between(now, start))}")
                             }
+                            val earlyOn = !maybe && !past && r.last < 47 && today.slots.getOrElse(r.last + 1) { Slot.On } == Slot.On
                             Text(note, style = if (!past) Type.smallBold else Type.small, color = if (!past) c.yellowInk else c.muted)
+                            if (earlyOn) Text(tr("Можуть дати раніше: з ${end.minusMinutes(30).hm()}", "Могут дать раньше: с ${end.minusMinutes(30).hm()}"), style = Type.caption, color = c.greenInk)
                         }
                         if (!past && !maybe && s.remindMinutes > 0) Pill(tr("за ${s.remindMinutes} хв", "за ${s.remindMinutes} мин"), bg = c.accentSoft, fg = c.accent, border = null, icon = Icons.Rounded.NotificationsActive)
                     }
