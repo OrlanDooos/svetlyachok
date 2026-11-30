@@ -774,13 +774,13 @@ private fun UserAddressNote(onChange: () -> Unit, onRemove: () -> Unit) {
 
 /** Выбор адреса дома из официального списка облэнерго: улица, потом номер. Ничего вписать «от себя» нельзя. */
 @Composable
-private fun HouseAddressPicker(idx: ua.svetlo.monitor.data.AddressIndex, current: String? = null, onCancel: () -> Unit, onPick: (String) -> Unit) {
+internal fun HouseAddressPicker(idx: ua.svetlo.monitor.data.AddressIndex, current: String? = null, cancelLabel: String = tr("Скасувати", "Отмена"), onCancel: () -> Unit, onPick: (String) -> Unit) {
     val c = Svetlo.colors
     var street by remember { mutableStateOf(idx.streetOf(current)) }
     var q by remember { mutableStateOf("") }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(if (street == null) tr("Вулиця будинку", "Улица дома") else street!!.second, style = Type.h2, color = c.ink, modifier = Modifier.weight(1f))
-        Text(tr("Скасувати", "Отмена"), style = Type.smallBold, color = c.muted, modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onCancel).padding(8.dp))
+        Text(cancelLabel, style = Type.smallBold, color = c.muted, modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onCancel).padding(8.dp))
     }
     val st = street
     if (st == null) {

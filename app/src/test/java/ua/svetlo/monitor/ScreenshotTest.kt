@@ -5,6 +5,11 @@ import androidx.compose.ui.test.onRoot
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Rule
 import org.junit.Test
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.hasSetTextAction
 import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -91,6 +96,19 @@ class ScreenshotTest(private val device: String, private val qualifiers: String)
     @Test fun more() = shot("more", Routes.More)
     @Test fun moreDark() = shot("more_dark", Routes.More, on.copy(theme = ThemeMode.Dark))
     @Test fun onboarding() = shot("onboarding", Routes.Onboarding, Settings())
+    /** Первый запуск: область → поиск дома → очередь из списка облэнерго. */
+    @Test fun onboardingFlow() {
+        if (device != "phone") return
+        RuntimeEnvironment.setQualifiers(qualifiers)
+        compose.setContent { SvetloContent(repo, Settings(), now, {}, Routes.Onboarding) }
+        val step = { name: String -> compose.mainClock.advanceTimeBy(1500); compose.onRoot().captureRoboImage("build/outputs/roborazzi/${device}_onboarding_$name.png") }
+        compose.onNodeWithText("Почати").performClick(); step("region")
+        compose.onNodeWithText("Запорізька").performClick(); step("house")
+        compose.onNode(hasSetTextAction()).performTextInput("соборний 165"); step("search")
+        compose.onNodeWithText("пр. Соборний, 165").performClick(); step("picked")
+        compose.onNodeWithText("Вручну").assertDoesNotExist()
+        compose.onNodeWithText("Черга", substring = true).assertExists()
+    }
     @Test fun addresses() = shot("addresses", Routes.Addresses)
     @Test fun sources() = shot("sources", Routes.Sources)
     @Test fun notif() = shot("notif", Routes.Notif)

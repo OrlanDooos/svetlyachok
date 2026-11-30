@@ -55,6 +55,8 @@ class SettingsStore(private val ctx: Context) {
         val selected = stringPreferencesKey("selected")
         val houseAddr = stringPreferencesKey("house_addr")
         val schema = intPreferencesKey("schema")
+        /** Есть с 1.10: первый запуск проходили с обязательным выбором области и очереди. */
+        val setup = booleanPreferencesKey("setup_v2")
     }
 
     val flow: Flow<Settings> = ctx.store.data.map { p -> p.toSettings() }
@@ -70,8 +72,10 @@ class SettingsStore(private val ctx: Context) {
             )
         }
         val addrs = this[K.addresses]?.let(::decode)?.takeIf { it.isNotEmpty() } ?: d.addresses
+        // До 1.10 онбординг можно было пропустить, и оставался «Київ · 1.1» по умолчанию. Таких спрашиваем заново.
+        val skipped = this[K.setup] != true && addrs == DefaultAddresses
         return Settings(
-            onboarded = this[K.onboarded] ?: d.onboarded,
+            onboarded = (this[K.onboarded] ?: d.onboarded) && !skipped,
             theme = this[K.theme]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: d.theme,
             largeText = this[K.large] ?: d.largeText,
             lang = this[K.lang]?.let { runCatching { Lang.valueOf(it) }.getOrNull() } ?: d.lang,
@@ -102,6 +106,7 @@ class SettingsStore(private val ctx: Context) {
             p[K.selected] = s.selectedId
             p[K.houseAddr] = s.houseAddr.entries.joinToString("\u001e") { "${it.key}\u001f${it.value}" }
             p[K.schema] = SCHEMA
+            p[K.setup] = true
         }
     }
 
