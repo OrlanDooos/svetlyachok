@@ -54,6 +54,14 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalContext
+import ua.svetlo.monitor.data.LiveRepository
 import ua.svetlo.monitor.data.Address
 import ua.svetlo.monitor.data.Lang
 import ua.svetlo.monitor.data.OutageRepository
@@ -67,42 +75,165 @@ import ua.svetlo.monitor.ui.theme.Status
 import ua.svetlo.monitor.ui.theme.Svetlo
 import ua.svetlo.monitor.ui.theme.Type
 
+/**
+ * Первый запуск: язык → область → дом (или очередь вручную) → уведомления.
+ * Пропустить нельзя: без области и очереди главный экран показал бы чужой график.
+ */
 @Composable
 fun OnboardingScreen(repo: OutageRepository, s: Settings, onLang: (Lang) -> Unit, onDone: (Address) -> Unit) {
-    val pager = rememberPagerState { 3 }
+    val pages = 4
+    val pager = rememberPagerState { pages }
     val scope = rememberCoroutineScope()
-    var picked by remember { mutableStateOf<Address?>(null) }
+    var region by rememberSaveable { mutableStateOf<String?>(null) }
+    var house by rememberSaveable { mutableStateOf<String?>(null) }
+    var queue by rememberSaveable { mutableStateOf<String?>(null) }
     val c = Svetlo.colors
     val w = LocalWindow.current
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { onDone(picked ?: s.addresses.first()) }
+    val picked: Address? = region?.let { r -> queue?.let { q -> Address("home", "Дім", house ?: "", LiveRepository.RegionCity[r] ?: "", r, q) } }
+    val finish = { picked?.let(onDone) ?: Unit }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { finish() }
+    val page = pager.currentPage
+    val go = { p: Int -> scope.launch { pager.animateScrollToPage(p) }; Unit }
 
     Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal = w.gutter + 4.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Column(Modifier.widthIn(max = 560.dp).fillMaxWidth().weight(1f)) {
             Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    repeat(3) { i ->
-                        val width by animateDpAsState(if (i == pager.currentPage) 24.dp else 8.dp, spring(dampingRatio = 0.6f), label = "dot")
-                        Box(Modifier.width(width).height(8.dp).clip(CircleShape).background(if (i == pager.currentPage) c.accent else c.line))
+                    repeat(pages) { i ->
+                        val width by animateDpAsState(if (i == page) 24.dp else 8.dp, spring(dampingRatio = 0.6f), label = "dot")
+                        Box(Modifier.width(width).height(8.dp).clip(CircleShape).background(if (i <= page) c.accent else c.line))
                     }
                 }
-                Text(tr("Пропустити", "Пропустить"), style = Type.bodyBold, color = c.muted, modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { onDone(picked ?: s.addresses.first()) }.padding(10.dp))
+                if (page > 0) Text(tr("Назад", "Назад"), style = Type.bodyBold, color = c.muted, modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { go(page - 1) }.padding(10.dp))
             }
-            HorizontalPager(pager, Modifier.weight(1f), userScrollEnabled = true) { page ->
+            // Листать пальцем нельзя: дальше — только после выбора на текущем шаге.
+            HorizontalPager(pager, Modifier.weight(1f), userScrollEnabled = false) { p ->
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    when (page) {
+                    when (p) {
                         0 -> PageWelcome(s.lang, onLang)
-                        1 -> PageAddress(repo, picked) { picked = it }
-                        else -> PageNotifications(picked ?: s.addresses.first())
+                        1 -> PageRegion(repo, region) { r -> if (r != region) { region = r; house = null; queue = null }; go(2) }
+                        2 -> region?.let { r -> PageHouse(repo, r, house, queue) { h, q -> house = h; queue = q } }
+                        else -> picked?.let { PageNotifications(it) }
                     }
                 }
             }
         }
-        val label = when (pager.currentPage) { 0 -> tr("Почати", "Начать"); 1 -> if (picked != null) tr("Далі", "Дальше") else tr("Обрати пізніше", "Выбрать позже"); else -> tr("Увімкнути сповіщення", "Включить уведомления") }
+        val ready = when (page) { 1 -> region != null; 2 -> queue != null; else -> true }
+        val label = when (page) {
+            0 -> tr("Почати", "Начать")
+            1 -> if (region != null) tr("Далі", "Дальше") else tr("Оберіть область", "Выберите область")
+            2 -> if (queue != null) tr("Далі", "Дальше") else tr("Оберіть будинок або чергу", "Выберите дом или очередь")
+            else -> tr("Увімкнути сповіщення", "Включить уведомления")
+        }
         PrimaryButton(label, {
-            if (pager.currentPage < 2) scope.launch { pager.animateScrollToPage(pager.currentPage + 1) }
+            if (!ready) return@PrimaryButton
+            if (page < pages - 1) go(page + 1)
             else if (Build.VERSION.SDK_INT >= 33) permission.launch(Manifest.permission.POST_NOTIFICATIONS)
-            else onDone(picked ?: s.addresses.first())
-        }, Modifier.widthIn(max = 560.dp).fillMaxWidth().heightIn(min = 56.dp), bg = c.accent, fg = c.onAccent)
+            else finish()
+        }, Modifier.widthIn(max = 560.dp).fillMaxWidth().heightIn(min = 56.dp), bg = if (ready) c.accent else c.track, fg = if (ready) c.onAccent else c.muted)
+        if (page == pages - 1) Text(tr("Не зараз", "Не сейчас"), style = Type.bodyBold, color = c.muted,
+            modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { finish() }.padding(12.dp))
+    }
+}
+
+/** Шаг 2: область (для Києва — місто). Сначала области с графиками, остальные — по кнопке. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PageRegion(repo: OutageRepository, region: String?, onPick: (String) -> Unit) {
+    val c = Svetlo.colors
+    var showAll by remember { mutableStateOf(false) }
+    val regions = repo.regions().filter { it.id != "crimea" && it.id != "luhansk" }
+    val withData = regions.filter { it.hasData }
+    val shown = if (showAll || withData.isEmpty() || region != null && withData.none { it.id == region }) regions else withData
+    Text(tr("Ваше місто або область", "Ваш город или область"), style = Type.display, color = c.ink)
+    Text(tr("Покажемо графік саме вашого обленерго.", "Покажем график именно вашего облэнерго."), style = Type.body, color = c.ink2)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        shown.forEach { r ->
+            val on = r.id == region
+            Pill(r.name.replace(" область", ""), bg = if (on) c.inverse else c.surface, fg = if (on) c.onInverse else if (r.hasData) c.ink else c.muted,
+                border = if (on) null else c.line, dot = if (r.hasData) null else Status.NoData, onClick = { onPick(r.id) })
+        }
+        if (!showAll && shown.size < regions.size) Pill(tr("Інші області…", "Другие области…"), fg = c.accent, border = c.line, onClick = { showAll = true })
+    }
+}
+
+/**
+ * Шаг 3: дом. Где есть списки облэнерго «адрес → очередь» (пока Запорожье), ищем дом и берём очередь из списка.
+ * Нет списков или дома в них нет — человек выбирает очередь сам.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PageHouse(repo: OutageRepository, region: String, house: String?, queue: String?, onPick: (String?, String?) -> Unit) {
+    val c = Svetlo.colors
+    val ctx = LocalContext.current
+    val ver by repo.version.collectAsState()
+    var loading by remember(region) { mutableStateOf(true) }
+    LaunchedEffect(region) { repo.refreshAddresses(region); loading = false }
+    val idx = remember(ver, region, loading) { repo.addresses(region) }
+    var manual by remember(region) { mutableStateOf(false) }
+    val houseQueues = remember(idx, house) { house?.let { idx?.queuesFor(it) } }
+
+    Text(tr("Ваш будинок", "Ваш дом"), style = Type.display, color = c.ink)
+    when {
+        house != null -> {
+            SCard(Modifier.fillMaxWidth(), color = if (queue != null) c.greenSoft else c.surface) {
+                Text(house, style = Type.h2, color = c.ink)
+                if (houseQueues == null || houseQueues.size == 1) {
+                    Text(tr("Черга ${queue ?: "—"} · з переліку обленерго", "Очередь ${queue ?: "—"} · из списка облэнерго"), style = Type.bodyBold, color = c.greenInk)
+                } else {
+                    Text(tr("Під'їзди будинку в різних чергах. Оберіть свою:", "Подъезды дома в разных очередях. Выберите свою:"), style = Type.small, color = c.ink2)
+                    QueueGrid(houseQueues, queue) { q -> onPick(house, q) }
+                }
+                Text(tr("Інший будинок", "Другой дом"), style = Type.bodyBold, color = c.accent,
+                    modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { onPick(null, null) }.padding(vertical = 6.dp))
+            }
+        }
+        idx != null && !manual -> {
+            Text(tr("Знайдіть свій будинок — черга підтягнеться сама з переліку обленерго.", "Найдите свой дом — очередь подтянется сама из списка облэнерго."), style = Type.body, color = c.ink2)
+            SCard(Modifier.fillMaxWidth(), radius = 22.dp) {
+                HouseAddressPicker(idx, cancelLabel = tr("Вручну", "Вручную"), onCancel = { manual = true }) { a ->
+                    val qs = idx.queuesFor(a)
+                    onPick(a, qs?.singleOrNull())
+                    if (qs == null) manual = true
+                }
+            }
+            Text(tr("Не знайшли свій будинок? Оберіть чергу вручну →", "Не нашли свой дом? Выберите очередь вручную →"), style = Type.smallBold, color = c.accent,
+                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { manual = true }.padding(vertical = 6.dp))
+        }
+        loading && idx == null -> Text(tr("Завантажуємо перелік адрес…", "Загружаем список адресов…"), style = Type.body, color = c.muted)
+        else -> {
+            Text(if (idx != null) tr("Оберіть свою чергу.", "Выберите свою очередь.")
+                else tr("Для цієї області переліку будинків у нас поки немає. Оберіть свою чергу — її можна дізнатися на сайті обленерго.",
+                    "Для этой области списка домов у нас пока нет. Выберите свою очередь — её можно узнать на сайте облэнерго."), style = Type.body, color = c.ink2)
+            if (repo.summary(region) == null) {
+                Text(tr("Графіки для цієї області ми ще не збираємо. Щойно джерело запрацює, графік з'явиться сам.",
+                    "Графики для этой области мы ещё не собираем. Как только источник заработает, график появится сам."), style = Type.small, color = c.ink2)
+            }
+            SCard(Modifier.fillMaxWidth(), radius = 22.dp) {
+                Text(tr("Ваша черга", "Ваша очередь"), style = Type.section, color = c.ink)
+                QueueGrid(repo.queues(region), queue) { q -> onPick(null, q) }
+            }
+            LookupUrls[region]?.let { url ->
+                Text(tr("Не знаєте чергу? Дізнайтеся за адресою на сайті оператора →", "Не знаете очередь? Узнайте по адресу на сайте оператора →"), style = Type.smallBold, color = c.accent,
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }.padding(vertical = 6.dp))
+            }
+            if (idx != null) Text(tr("← Пошук будинку", "← Поиск дома"), style = Type.smallBold, color = c.accent,
+                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { manual = false }.padding(vertical = 6.dp))
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun QueueGrid(queues: List<String>, selected: String?, onPick: (String) -> Unit) {
+    val c = Svetlo.colors
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        queues.forEach { q ->
+            val on = q == selected
+            Box(Modifier.widthIn(min = 56.dp).heightIn(min = 44.dp).clip(RoundedCornerShape(12.dp)).background(if (on) c.accent else c.surface2).clickable { onPick(q) }, contentAlignment = Alignment.Center) {
+                Text(q, style = Type.bodyBold, color = if (on) c.onAccent else c.ink, modifier = Modifier.padding(horizontal = 10.dp))
+            }
+        }
     }
 }
 
@@ -124,23 +255,6 @@ private fun PageWelcome(lang: Lang, onLang: (Lang) -> Unit) {
             }
         }
     }
-}
-
-@Composable
-private fun PageAddress(repo: OutageRepository, picked: Address?, onPick: (Address?) -> Unit) {
-    val c = Svetlo.colors
-    Text(tr("Де ви живете?", "Где вы живёте?"), style = Type.display, color = c.ink)
-    Text(tr("Оберіть область і свою чергу. Якщо не знаєте черги, відкрийте пошук за адресою на сайті обленерго.", "Выберите область и свою очередь. Если не знаете очередь, откройте поиск по адресу на сайте облэнерго."), style = Type.body, color = c.ink2)
-    if (picked != null) {
-        val pop = remember(picked) { Animatable(0.9f) }
-        LaunchedEffect(picked) { pop.animateTo(1f, spring(dampingRatio = 0.45f)) }
-        SCard(Modifier.fillMaxWidth().graphicsLayer { scaleX = pop.value; scaleY = pop.value }, color = c.greenSoft) {
-            Text(tr("Готово", "Готово"), style = Type.smallBold, color = c.greenInk)
-            Text(picked.street.ifBlank { picked.labelName }, style = Type.h2, color = c.ink)
-            Text(tr("${picked.cityName} · черга ${picked.queue}", "${picked.cityName} · очередь ${picked.queue}"), style = Type.body, color = c.ink2)
-            Text(tr("Змінити", "Изменить"), style = Type.bodyBold, color = c.accent, modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { onPick(null) }.padding(vertical = 6.dp))
-        }
-    } else AddressEditor(repo, null, compact = true, onDone = { onPick(it) })
 }
 
 @Composable
