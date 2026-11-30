@@ -689,7 +689,7 @@ private fun BuildingPanel(
     Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(address ?: if (lookingUp) tr("Шукаємо адресу…", "Ищем адрес…") else tr("Адреса невідома", "Адрес неизвестен"), style = Type.h2, color = c.ink)
-            if (fromVisicom) Text(Visicom.Attribution, style = Type.caption, color = c.muted, modifier = Modifier.clickable {
+            if (fromVisicom && !ua.svetlo.monitor.BuildConfig.OWN_DATA) Text(Visicom.Attribution, style = Type.caption, color = c.muted, modifier = Modifier.clickable {
                 runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(Visicom.Site)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
             })
             Text(
@@ -731,9 +731,9 @@ private fun BuildingPanel(
     }
     Text(
         when {
-            address == null && lookingUp -> tr("Шукаємо адресу цього будинку у Visicom…", "Ищем адрес этого дома в Visicom…")
+            address == null && lookingUp && !ua.svetlo.monitor.BuildConfig.OWN_DATA -> tr("Шукаємо адресу цього будинку у Visicom…", "Ищем адрес этого дома в Visicom…")
             address == null && !Visicom.enabled -> tr("У відкритих картах для цього будинку немає адреси, тому чергу не показуємо.", "В открытых картах у этого дома нет адреса, поэтому очередь не показываем.")
-            address == null -> tr("Для цього будинку немає точної адреси ні у відкритих картах, ні у Visicom, тому чергу не показуємо.", "Для этого дома нет точного адреса ни в открытых картах, ни в Visicom, поэтому очередь не показываем.")
+            address == null && !ua.svetlo.monitor.BuildConfig.OWN_DATA -> tr("Для цього будинку немає точної адреси ні у відкритих картах, ні у Visicom, тому чергу не показуємо.", "Для этого дома нет точного адреса ни в открытых картах, ни в Visicom, поэтому очередь не показываем.")
             addrIdx == null -> tr("Для цього міста ще немає переліку адрес за чергами. Свою чергу можна дізнатися на сайті оператора.", "Для этого города ещё нет списка адресов по очередям. Свою очередь можно узнать на сайте оператора.")
             else -> tr("Цієї адреси немає в переліках обленерго для населення. Свою чергу можна уточнити на сайті оператора.", "Этого адреса нет в списках облэнерго для населения. Свою очередь можно уточнить на сайте оператора.")
         }, style = Type.small, color = c.ink2,

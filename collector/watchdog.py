@@ -16,7 +16,12 @@ from zoneinfo import ZoneInfo
 KYIV = ZoneInfo("Europe/Kyiv")
 LABEL = "watchdog"
 STALE_MIN = 45        # данные старше — сборщик, похоже, стоит
-BROKEN_MIN = 60       # источник отдаёт ошибку дольше — тревога
+# Источник отдаёт ошибку дольше — тревога. Сайты облэнерго и volt-outage.com часто лежат 1–2 часа
+# (503, таймауты), а приложение всё это время показывает последний собранный график, поэтому
+# короткие сбои — не повод будить человека. Если из-за сбоя пропал график на сегодня, сработает
+# отдельная проверка «нет графика».
+BROKEN_MIN = 180
+TODAY_HOUR = 7        # с этого часа график на сегодня обязан быть
 
 
 def problems(root, now):
@@ -41,11 +46,12 @@ def problems(root, now):
             since = body.get("checkedAt")
             mins = (now - dt.datetime.fromisoformat(since)).total_seconds() / 60 if since else 10**6
             if mins > BROKEN_MIN:
-                out[f"broken:{rid}"] = (f"{name}: источник не отвечает",
+                out[f"broken:{rid}"] = (f"{name}: источник не отвечает {int(mins // 60)} ч",
                                         f"Ошибка: {r.get('error')}\nПоследний удачный сбор: {since or 'никогда'}.")
-        # После 01:00 график на сегодня уже должен быть (его публикуют накануне вечером).
+        # К 07:00 график на сегодня уже должен быть. Обычно его публикуют накануне вечером, но
+        # Харьковское и Николаевское облэнерго иногда выкладывают его только ночью или под утро.
         # Области, где облэнерго публикует только режим (график картинкой), и дни без ГПВ — не ошибка.
-        if now.hour >= 1 and today not in (body.get("days") or {}) and body.get("queueSchedules", True) \
+        if now.hour >= TODAY_HOUR and today not in (body.get("days") or {}) and body.get("queueSchedules", True) \
                 and body.get("mode") not in ("none", "emergency", "blackout"):
             out[f"today:{rid}"] = (f"{name}: нет графика на {today}",
                                    f"В приложении у этой области «нет графика». Источник: {body.get('source')}.\n"

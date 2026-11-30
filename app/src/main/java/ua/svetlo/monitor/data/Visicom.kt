@@ -19,7 +19,7 @@ import java.net.URLEncoder
  */
 object Visicom {
     private val key: String get() = BuildConfig.VISICOM_KEY
-    val enabled: Boolean get() = key.isNotBlank()
+    val enabled: Boolean get() = !BuildConfig.OWN_DATA && key.isNotBlank()
     const val Attribution = "Адреса: © АТ «Візіком»"
     const val Site = "https://api.visicom.ua"
 

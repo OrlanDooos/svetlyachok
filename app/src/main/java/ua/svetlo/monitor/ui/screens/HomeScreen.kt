@@ -70,10 +70,12 @@ import ua.svetlo.monitor.data.ruDayMonth
 import ua.svetlo.monitor.data.ruLong
 import ua.svetlo.monitor.ui.BottomBarSpace
 import ua.svetlo.monitor.ui.LocalWindow
+import ua.svetlo.monitor.ui.components.BackupSourcesCard
 import ua.svetlo.monitor.ui.components.DayBar
 import ua.svetlo.monitor.ui.components.Dot
 import ua.svetlo.monitor.ui.components.HourLabels
 import ua.svetlo.monitor.ui.components.LegendItem
+import ua.svetlo.monitor.ui.components.EarlyLegendItem
 import ua.svetlo.monitor.ui.components.Pill
 import ua.svetlo.monitor.ui.components.PrimaryButton
 import ua.svetlo.monitor.ui.components.SCard
@@ -107,6 +109,11 @@ fun HomeScreen(
     val today = repo.schedule(addr.region, addr.queue, now.toLocalDate())
     val tomorrow = repo.schedule(addr.region, addr.queue, now.toLocalDate().plusDays(1))
     val supported = repo.summary(addr.region) != null
+    // Данные устарели (сборщик или сайт облэнерго не отвечает), графика нет или он неофициальный:
+    // тогда раскрываем запасные официальные источники.
+    val stale = state.updatedAt?.let { java.time.Duration.between(it, java.time.OffsetDateTime.now()).toMinutes() > 45 } ?: true
+    val backupProblem = stale || repo.summary(addr.region)?.ok == false || state.sourceNote != null ||
+        (state.lightOn == null && !state.regionOnly && !state.schedulesSuspended)
     if (LocalLargeText.current) {
         LargeHome(s, state, now, onAddresses, onSchedule, onDetail)
         return
@@ -132,6 +139,7 @@ fun HomeScreen(
             HourLabels()
             FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 LegendItem(Status.Green, tr("Світло є", "Свет есть")); LegendItem(Status.Yellow, tr("Відключення", "Отключение")); LegendItem(Status.Maybe, tr("Можливо", "Возможно"))
+                if (today.known && !(state.schedulesSuspended && state.lightOn == null) && ua.svetlo.monitor.data.earlyOnSlots(today.slots).isNotEmpty()) EarlyLegendItem()
             }
         }
     }
@@ -161,13 +169,15 @@ fun HomeScreen(
         }
     }
 
+    val backup: @Composable () -> Unit = { BackupSourcesCard(addr.region, backupProblem) }
+
     if (w.twoPane) {
         Row(Modifier.fillMaxSize().padding(horizontal = w.gutter), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 header(); status()
             }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                why(); todayCard(); stats()
+                why(); todayCard(); stats(); backup()
             }
         }
     } else {
@@ -178,7 +188,7 @@ fun HomeScreen(
         ) {
             // На большом телефоне и складном экране держим колонку читаемой ширины.
             Column(Modifier.widthIn(max = 640.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                header(); status(); why(); todayCard(); stats()
+                header(); status(); why(); todayCard(); stats(); backup()
             }
         }
     }
@@ -289,10 +299,23 @@ private fun ScheduledBlock(state: NowState, now: LocalDateTime) {
         Text(if (state.lightOn == true) tr("Наступне відключення через", "Следующее отключение через") else tr("Світло увімкнуть через", "Свет включат через"), style = Type.body, color = c.ink2, textAlign = TextAlign.Center)
         val left = state.nextChange?.let { between(now, it) } ?: 0
         Text(formatDuration(left), style = Type.number, color = c.ink)
+        earlyOnHint(state, now)?.let { Text(it, style = Type.smallBold, color = c.greenInk, textAlign = TextAlign.Center) }
     }
     state.nextWindow?.let { (a, b) ->
         Pill(tr("${a.hm()}–${b.hm()} · стабілізаційне", "${a.hm()}–${b.hm()} · стабилизационное"), bg = c.yellowSoft, fg = c.yellowInk, border = null, dot = Status.Yellow)
     }
+}
+
+/**
+ * Подсказка «світло можуть дати раніше»: за 30 минут до включения по графику.
+ * Только подсказка, график остаётся источником правды.
+ */
+internal fun earlyOnHint(state: NowState, now: LocalDateTime): String? {
+    if (state.lightOn != false) return null
+    val on = state.nextChange ?: return null
+    val from = on.minusMinutes(ua.svetlo.monitor.data.EARLY_ON_MINUTES.toLong())
+    return if (!now.isBefore(from)) tr("Світло можуть дати вже зараз, до графіка", "Свет могут дать уже сейчас, раньше графика")
+    else tr("Світло можуть дати раніше: з ${from.hm()}", "Свет могут дать раньше: с ${from.hm()}")
 }
 
 /** Аварийные при известном графике: график показан, но может не действовать. */
@@ -350,6 +373,7 @@ private fun LargeHome(s: Settings, state: NowState, now: LocalDateTime, onAddres
                 else -> tr("Увімкнуть о ${state.nextChange?.hm()}", "Включат в ${state.nextChange?.hm()}")
             }
             Text(line1, style = Type.h2.copy(fontSize = 26.sp, lineHeight = 32.sp), color = Color.White)
+            earlyOnHint(state, now)?.let { Text(it, style = Type.bodyBold.copy(fontSize = 20.sp, lineHeight = 26.sp), color = Color.White) }
             state.nextChange?.let {
                 Text(tr("Через ${formatDuration(between(now, it))}", "Через ${formatDuration(between(now, it))}"), style = Type.bodyBold.copy(fontSize = 22.sp, lineHeight = 28.sp), color = Color.White)
             }

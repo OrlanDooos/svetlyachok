@@ -62,10 +62,10 @@ class ScreenshotTest(private val device: String, private val qualifiers: String)
         LiveRepository(store)
     }
 
-    private fun shot(name: String, route: String, s: Settings = on, fontScale: Float? = null, waitNetMs: Long = 0) {
+    private fun shot(name: String, route: String, s: Settings = on, fontScale: Float? = null, waitNetMs: Long = 0, at: LocalDateTime = now) {
         RuntimeEnvironment.setQualifiers(qualifiers)
         if (fontScale != null) RuntimeEnvironment.setFontScale(fontScale)
-        compose.setContent { SvetloContent(repo, s, now, {}, route) }
+        compose.setContent { SvetloContent(repo, s, at, {}, route) }
         compose.mainClock.advanceTimeBy(1500)
         // Тайлы Visicom грузятся по сети в фоне: ждём реальное время (только если в сборке есть ключ).
         var waited = 0L
@@ -76,6 +76,8 @@ class ScreenshotTest(private val device: String, private val qualifiers: String)
     @Test fun home() = shot("home", Routes.Home)
     @Test fun homeEmergencyDark() = shot("home_emergency_dark", Routes.Home, on.copy(selectedId = "work", theme = ThemeMode.Dark))
     @Test fun homeZpDark() = shot("home_zp_dark", Routes.Home, on.copy(selectedId = "parents", theme = ThemeMode.Dark))
+    /** Свет выключен, до включения меньше 30 минут: подсказка «можуть дати раніше». */
+    @Test fun homeEarlyOn() = shot("home_early_on", Routes.Home, at = LocalDateTime.of(2026, 11, 26, 21, 40))
     @Test fun homeLargeText() = shot("home_large", Routes.Home, on.copy(largeText = true))
     @Test fun homeSystemFont() = shot("home_font130", Routes.Home, fontScale = 1.3f)
     @Test fun map() = shot("map", Routes.Map)

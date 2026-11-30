@@ -1,6 +1,12 @@
 package ua.svetlo.monitor.ui.components
 
 import ua.svetlo.monitor.data.tr
+import ua.svetlo.monitor.data.earlyOnSlots
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Rect
 
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -168,6 +174,36 @@ fun LegendItem(color: Color, text: String) {
     }
 }
 
+/**
+ * Штриховка «світло можуть дати раніше»: зелёные диагональные полосы поверх цвета отключения.
+ */
+fun DrawScope.drawEarlyHatch(topLeft: Offset, size: Size, radius: CornerRadius, color: Color = Status.Green, alpha: Float = 1f) {
+    if (size.width <= 0f || size.height <= 0f) return
+    val clip = Path().apply { addRoundRect(RoundRect(Rect(topLeft, size), radius)) }
+    clipPath(clip) {
+        val step = 6.dp.toPx()
+        val stroke = 2.2.dp.toPx()
+        var x = topLeft.x - size.height
+        while (x < topLeft.x + size.width) {
+            drawLine(color.copy(alpha = alpha), Offset(x, topLeft.y + size.height), Offset(x + size.height, topLeft.y), strokeWidth = stroke)
+            x += step
+        }
+    }
+}
+
+/** Пункт легенды со штриховкой «можуть дати раніше». */
+@Composable
+fun EarlyLegendItem(offColor: Color = Status.Yellow) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Canvas(Modifier.size(10.dp)) {
+            val r = CornerRadius(3.dp.toPx())
+            drawRoundRect(offColor, cornerRadius = r)
+            drawEarlyHatch(Offset.Zero, size, r)
+        }
+        Text(tr("Можуть дати раніше", "Могут дать раньше"), style = Type.caption, color = Svetlo.colors.ink2, maxLines = 1)
+    }
+}
+
 fun slotColor(s: Slot, forecast: Boolean = false): Color = when {
     forecast && s != Slot.On -> Status.Forecast
     s == Slot.Off -> Status.Yellow
@@ -196,6 +232,7 @@ fun DayBar(
     val pulse = rememberInfiniteTransition(label = "now").animateFloat(0f, 1f, infiniteRepeatable(tween(2000, easing = LinearEasing)), label = "p")
     val ink = Svetlo.colors.ink
     val desc = if (nowFraction != null) tr("Графік на добу", "График на сутки") else tr("Графік", "График")
+    val early = if (override == null && !forecast) earlyOnSlots(slots) else emptySet()
     Canvas(modifier.fillMaxWidth().height(height + if (nowFraction != null) 12.dp else 0.dp).semantics { contentDescription = desc }) {
         val top = if (nowFraction != null) 6.dp.toPx() else 0f
         val h = height.toPx()
@@ -217,6 +254,8 @@ fun DayBar(
                 drawRoundRect(ca.copy(alpha = appear), Offset(x, y), Size(cell / 2f + 1f, ch), CornerRadius(radius.toPx()))
                 drawRoundRect(cb.copy(alpha = appear), Offset(x + cell / 2f, y), Size(cell / 2f, ch), CornerRadius(radius.toPx()))
             }
+            if (i * 2 in early) drawEarlyHatch(Offset(x, y), Size(if (i * 2 + 1 in early) cell else cell / 2f + 1f, ch), CornerRadius(radius.toPx()), alpha = appear)
+            if (i * 2 + 1 in early && i * 2 !in early) drawEarlyHatch(Offset(x + cell / 2f, y), Size(cell / 2f, ch), CornerRadius(radius.toPx()), alpha = appear)
         }
         if (nowFraction != null) {
             val x = nowFraction * size.width

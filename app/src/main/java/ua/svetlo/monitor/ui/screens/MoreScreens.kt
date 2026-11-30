@@ -1,6 +1,8 @@
 package ua.svetlo.monitor.ui.screens
 
 import ua.svetlo.monitor.data.tr
+import ua.svetlo.monitor.data.OfficialLinks
+import ua.svetlo.monitor.ui.components.BackupLinkChips
 import ua.svetlo.monitor.data.Lang
 
 import androidx.compose.animation.animateContentSize
@@ -403,12 +405,19 @@ fun SourcesScreen(repo: OutageRepository, onBack: () -> Unit) {
                     }
                     Text(if (sm?.ok == false) tr("помилка", "ошибка") else ago(sm?.checkedAt), style = Type.caption, color = if (sm?.ok == false) c.redInk else c.muted)
                 }
+                BackupLinkChips(r.id)
             }
         }
         SectionHeader(tr("Поки без даних · ${without.size}", "Пока без данных · ${without.size}"))
         Text(tr("Сайти цих обленерго недоступні для нашого збирача або публікують графіки картинками. Додаємо їх по черзі.",
             "Сайты этих облэнерго недоступны для нашего сборщика или публикуют графики картинками. Добавляем их по очереди."), style = Type.small, color = c.ink2)
         Text(without.joinToString(", ") { it.name.replace(" область", "") }, style = Type.small, color = c.muted)
+        without.filter { OfficialLinks.of(it.id).isNotEmpty() }.forEach { r ->
+            SCard(Modifier.fillMaxWidth(), radius = 18.dp, padding = PaddingValues(14.dp)) {
+                Text(r.name, style = Type.bodyBold, color = c.ink)
+                BackupLinkChips(r.id)
+            }
+        }
     }
 }
 

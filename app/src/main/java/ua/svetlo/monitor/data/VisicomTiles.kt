@@ -40,7 +40,7 @@ object VisicomTiles {
     private const val MaxAgeMs = 7L * 24 * 3600 * 1000
 
     private val key: String get() = BuildConfig.VISICOM_KEY
-    val enabled: Boolean get() = key.isNotBlank()
+    val enabled: Boolean get() = !BuildConfig.OWN_DATA && key.isNotBlank()
 
     fun wanted(ctx: Context): Boolean = ctx.getSharedPreferences("map", Context.MODE_PRIVATE).getBoolean("visicom", true)
     fun setWanted(ctx: Context, on: Boolean) = ctx.getSharedPreferences("map", Context.MODE_PRIVATE).edit().putBoolean("visicom", on).apply()

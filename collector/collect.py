@@ -35,7 +35,7 @@ def log(*a):
     print(*a, file=sys.stderr, flush=True)
 
 
-def fetch(url, timeout=40, data=None, headers=None):
+def fetch(url, timeout=40, data=None, headers=None, encoding="utf-8"):
     h = {"User-Agent": UA, "Accept-Language": "uk-UA,uk;q=0.9"}
     h.update(headers or {})
     req = urllib.request.Request(url, data=data, headers=h)
@@ -43,7 +43,7 @@ def fetch(url, timeout=40, data=None, headers=None):
     for attempt in range(3):
         try:
             with urllib.request.urlopen(req, timeout=timeout) as r:
-                return r.read().decode("utf-8", "replace")
+                return r.read().decode(encoding, "replace")
         except Exception as e:  # сеть нестабильна — пробуем ещё
             last = e
             time.sleep(3 * (attempt + 1))
@@ -74,7 +74,8 @@ def norm_queue(q):
 
 
 EMERGENCY_ON = re.compile(
-    r"(запроваджено|запроваджені|застосовано|застосовані|введено|введені|діють|діятимуть|застосовуватимуться)\s+(\S+\s+){0,3}?"
+    r"(?<!не )(запроваджено|запроваджені|запроваджуються|застосовано|застосовані|застосовуються|застосовуватимуться|введено|введені|вводяться|"
+    r"діють|діятимуть|діяти|тривають)\s+(\S+\s+){0,3}?"
     r"(графік\w*\s+аварійних|аварійні\s+відключення|екстрені\s+відключення|гав\b|сгав\b)")
 EMERGENCY_OFF = re.compile(
     r"((скасован\w*|відмінен\w*|припинен\w*|завершено)\s+(\S+\s+){0,3}?(гав\b|графік\w*\s+аварійних|аварійн\w*\s+відключ|екстрен\w*\s+відключ))"
@@ -452,9 +453,7 @@ def channel_schedule(channels, own, source, min_queues=10):
 def zhytomyr():
     """Житомиробленерго: таблица ГПВ на сайте (цвет ячейки — отключение), кодировка cp1251."""
     url = "https://www.ztoe.com.ua/unhooking-search.php"
-    req = urllib.request.Request(url, headers={"User-Agent": UA})
-    with urllib.request.urlopen(req, timeout=40) as r:
-        page = r.read().decode("cp1251", "replace")
+    page = fetch(url, encoding="cp1251")
     days = {}
     # Каждая таблица начинается с даты в шапке над часами «00:00-00:30».
     heads = [(m.start(), m.group(1)) for m in re.finditer(r">\s*(\d{2}\.\d{2}\.\d{4})\s*<", page)
@@ -1043,7 +1042,9 @@ def mode_only(channels, own, source):
             log(f"  канал {ch}: {e}")
     posts.sort(key=lambda p: p[0])
     ukr = ukrenergo_posts()
-    att = telegram_attention(sorted(posts + ukr, key=lambda p: p[0]), own)
+    att = telegram_attention(posts, own)
+    if not detect_mode(att):
+        att = ukrenergo_attention(ukr, own, posts) or att
     hint = schedule_hint(posts)
     if hint is None:
         # Укренерго: «…в усіх регіонах діятимуть графіки погодинних відключень» — значит, и здесь.
@@ -1054,13 +1055,63 @@ def mode_only(channels, own, source):
     return {"days": {}, "attention": att, "source": source, "modeHint": hint, "modeOnly": True}
 
 
+UKRENERGO_HOURS = 8
+ALL_REGIONS = re.compile(r"(в|у)\s+(усіх|всіх)\s+(регіонах|областях)|по всій (країні|україні)")
+
+
+def sentences(text):
+    return [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", text or "") if s.strip()]
+
+
+def named_in(sentence, own):
+    """Названа ли область [own] в предложении. Для Києва (own="києв") — «у Києві», «столиці»."""
+    low = sentence.lower()
+    if own == "києв":
+        return bool(re.search(r"\bкиєв|\bстолиц", low))
+    return own in oblasts_named(low)
+
+
+def ukrenergo_attention(posts, own, own_posts=(), now=None):
+    """Аварийные отключения в области [own] по сводкам НЕК «Укренерго» (None — нет или уже отменены).
+
+    Укренерго в одном посте перечисляет разные списки областей («знеструмлені споживачі у …»,
+    «застосовуються аварійні відключення у …»), поэтому область ищем в том же предложении, где
+    сказано об аварийных отключениях. Каждая сводка — снимок: более поздняя сводка об аварийных
+    без нашей области, отмена аварийных у нас или отмена в канале облэнерго ([own_posts]) — режим выключают.
+    Сводка старше [UKRENERGO_HOURS] часов не учитывается.
+    """
+    now = now or dt.datetime.now(KYIV)
+    att, at = None, None
+    for when, text in sorted(posts, key=lambda p: p[0]):
+        age = now - when.astimezone(KYIV)
+        if age >= dt.timedelta(hours=UKRENERGO_HOURS) or age < dt.timedelta(0):
+            continue
+        sent = sentences(text)
+        # «…у Запорізькій та Дніпропетровській областях складно. … В обох регіонах продовжують діяти
+        # аварійні відключення» — если в предложении области не названы, берём их из предыдущего.
+        emerg = [(sent[i - 1] + " " + s if i and not oblasts_named(s.lower()) and not ALL_REGIONS.search(s.lower()) else s, s)
+                 for i, s in enumerate(sent) if detect_mode(s) == "emergency"]
+        mine = [ctx for ctx, s in emerg if named_in(ctx, own) or ALL_REGIONS.search(ctx.lower())]
+        if mine:
+            att, at = "НЕК «Укренерго»: " + " ".join(s.lstrip("❗️⚡ ") for s in mine)[:560], when
+        elif emerg and any(oblasts_named(ctx.lower()) for ctx, _ in emerg):
+            att = None  # новая сводка: аварийные — в других областях
+        elif any(lifted(s) and (named_in(s, own) or not oblasts_named(s.lower())) for s in sentences(text)):
+            att = None
+    if att:
+        for when, text in own_posts:
+            if when > at and lifted(text) and not detect_mode(text):
+                return None
+    return att
+
+
 def with_ukrenergo(fn, own):
     """Сборщик облэнерго + аварийные отключения, объявленные НЕК «Укренерго» для этой области."""
     def run():
         r = fn()
-        r.pop("posts", None)
+        posts = r.pop("posts", None) or ()
         if not detect_mode(r.get("attention")):
-            att = telegram_attention(ukrenergo_posts(), own)
+            att = ukrenergo_attention(ukrenergo_posts(), own, posts)
             if att:
                 r["attention"] = att
         return r
@@ -1084,14 +1135,14 @@ def chan(channels, own, source, attention_channels=()):
 
 REGIONS = [
     # id области как на карте приложения, имя, функция-сборщик
-    ("kyiv-city", "Київ", "ДТЕК Київські електромережі", lambda: dtek("dtek-kem.com.ua", "kyiv")),
-    ("kyiv", "Київська область", "ДТЕК Київські регіональні електромережі", lambda: dtek("dtek-krem.com.ua", "kyiv-region")),
-    ("dnipropetrovsk", "Дніпропетровська область", "ДТЕК Дніпровські електромережі", lambda: dtek("dtek-dnem.com.ua", "dnipro")),
-    ("odessa", "Одеська область", "ДТЕК Одеські електромережі", with_channel_attention(lambda: dtek("dtek-oem.com.ua", "odesa"), ["DTEKOdeskiElektromerezhi"], "одес")),
-    ("lviv", "Львівська область", "Львівобленерго", with_channel_attention(lviv, ["lvivoblenergo"], "львів")),
-    ("zaporizhia", "Запорізька область", "Запоріжжяобленерго", with_fallback_days(lambda: telegram_gpv(["zoe_alarm", "Zaporizhzhyaoblenergo_news"], "https://www.zoe.com.ua/", "запорі"),
+    ("kyiv-city", "Київ", "ДТЕК Київські електромережі", with_ukrenergo(lambda: dtek("dtek-kem.com.ua", "kyiv"), "києв")),
+    ("kyiv", "Київська область", "ДТЕК Київські регіональні електромережі", with_ukrenergo(lambda: dtek("dtek-krem.com.ua", "kyiv-region"), "київськ")),
+    ("dnipropetrovsk", "Дніпропетровська область", "ДТЕК Дніпровські електромережі", with_ukrenergo(lambda: dtek("dtek-dnem.com.ua", "dnipro"), "дніпропетровськ")),
+    ("odessa", "Одеська область", "ДТЕК Одеські електромережі", with_ukrenergo(with_channel_attention(lambda: dtek("dtek-oem.com.ua", "odesa"), ["DTEKOdeskiElektromerezhi"], "одес"), "одес")),
+    ("lviv", "Львівська область", "Львівобленерго", with_ukrenergo(with_channel_attention(lviv, ["lvivoblenergo"], "львів"), "львів")),
+    ("zaporizhia", "Запорізька область", "Запоріжжяобленерго", with_ukrenergo(with_fallback_days(lambda: telegram_gpv(["zoe_alarm", "Zaporizhzhyaoblenergo_news"], "https://www.zoe.com.ua/", "запорі"),
                                                                             lambda: channel_schedule(["zp_energy"], "запорі", "https://t.me/zp_energy")["days"],
-                                                                            "Частина графіка — з неофіційного каналу t.me/zp_energy: в офіційних каналах його ще немає")),
+                                                                            "Частина графіка — з неофіційного каналу t.me/zp_energy: в офіційних каналах його ще немає"), "запорі")),
     # Графики по очередям: сайты и текстовые посты официальных каналов.
     ("zhytomyr", "Житомирська область", "Житомиробленерго", with_ukrenergo(with_channel_attention(zhytomyr, ["ztoe_ua"], "житомир"), "житомир")),
     ("mykolaiv", "Миколаївська область", "Миколаївобленерго", with_ukrenergo(with_channel_attention(mykolaiv, ["mk_energy_ua"], "миколаїв"), "миколаїв")),
