@@ -453,13 +453,16 @@ fun CityMapScreen(
                 Canvas(
                     Modifier.fillMaxSize()
                         .semantics { contentDescription = tr("Мапа будинків міста", "Карта домов города") }
-                        .pointerInput(Unit) {
+                        // Ключ city обязателен: center хранится в remember(city), и после
+                        // догрузки свежей карты при первом открытии жест иначе писал бы
+                        // в старый State — масштаб работал, а сдвиг нет.
+                        .pointerInput(city, minZoom) {
                             detectTransformGestures { _, pan, gz, _ ->
                                 zoom = (zoom * gz).coerceIn(minZoom, 12f)
                                 center -= pan / zoom
                             }
                         }
-                        .pointerInput(index) {
+                        .pointerInput(index, city) {
                             detectTapGestures { o ->
                                 val mx = center.x + (o.x - wpx / 2f) / zoom
                                 val my = center.y + (o.y - hpx / 2f) / zoom
