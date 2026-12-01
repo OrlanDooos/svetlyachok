@@ -104,7 +104,7 @@ fun Rise(delay: Int = 0, content: @Composable () -> Unit) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ScheduleScreen(repo: OutageRepository, s: Settings, now: LocalDateTime, onRefresh: () -> Unit = {}, onWindows: () -> Unit, onRemind: (Boolean) -> Unit, onDetail: (Int) -> Unit = {}) {
+fun ScheduleScreen(repo: OutageRepository, s: Settings, now: LocalDateTime, onRefresh: () -> Unit = {}, onWindows: () -> Unit, onRemind: (Boolean) -> Unit, onDetail: (Int) -> Unit = {}, onFeedback: () -> Unit = {}) {
     // Открыли график — сразу проверяем, нет ли нового (сама проверка не чаще раза в минуту).
     LaunchedEffect(Unit) { onRefresh() }
     var queue by remember(s.selected.queue) { mutableStateOf(s.selected.queue) }
@@ -180,6 +180,11 @@ fun ScheduleScreen(repo: OutageRepository, s: Settings, now: LocalDateTime, onRe
             SCard(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 18.dp, vertical = 6.dp)) {
                 ToggleRow(tr("Нагадувати перед відключенням", "Напоминать перед отключением"), tr("І повідомляти, коли графік змінюється", "И сообщать, когда график меняется"), s.remindMinutes > 0, onRemind)
             }
+        }
+        if (ua.svetlo.monitor.data.Feedback.enabled) {
+            Text(tr("Графік не збігається з тим, що відбувається у вас? Напишіть нам", "График не совпадает с тем, что происходит у вас? Напишите нам"),
+                style = Type.smallBold, color = c.accent,
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(onClick = onFeedback).padding(vertical = 10.dp, horizontal = 4.dp))
         }
     }
     val header: @Composable () -> Unit = {

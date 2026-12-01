@@ -42,6 +42,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** null — настройки ещё читаются с диска (держим заставку). */
     val settings: StateFlow<Settings?> = store.flow.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    /** Экран из уведомления (Notifications.OPEN), его откроет навигация. */
+    val openRoute = MutableStateFlow<String?>(null)
+
     private val _now = MutableStateFlow(LocalDateTime.now())
     val now: StateFlow<LocalDateTime> = _now.asStateFlow()
 

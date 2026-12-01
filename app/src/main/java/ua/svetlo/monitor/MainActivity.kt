@@ -1,6 +1,8 @@
 package ua.svetlo.monitor
 
+import android.content.Intent
 import android.os.Bundle
+import ua.svetlo.monitor.notify.Notifications
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -17,6 +19,12 @@ class MainActivity : ComponentActivity() {
         // Держим заставку, пока не прочитали настройки, чтобы не мигал онбординг.
         splash.setKeepOnScreenCondition { vm.settings.value == null }
         enableEdgeToEdge()
+        vm.openRoute.value = intent?.getStringExtra(Notifications.OPEN)
         setContent { SvetloRoot(vm) }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        intent.getStringExtra(Notifications.OPEN)?.let { vm.openRoute.value = it }
     }
 }
