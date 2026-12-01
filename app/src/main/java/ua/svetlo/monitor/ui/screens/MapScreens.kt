@@ -77,6 +77,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -103,6 +104,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import ua.svetlo.monitor.data.Building
 import ua.svetlo.monitor.data.CityMap
+import ua.svetlo.monitor.data.MapLine
 import ua.svetlo.monitor.data.MapAssets
 import ua.svetlo.monitor.data.OutageRepository
 import ua.svetlo.monitor.data.OutageType
@@ -303,13 +305,15 @@ fun SearchField(value: String, onChange: (String) -> Unit, placeholder: String, 
 // ---------------------------------------------------------------------------------------------
 
 /** Сетка для быстрой отрисовки большого города: дома и линии разложены по клеткам 500×500 м. */
-private const val CELL = 500f
-private fun cellKey(cx: Int, cy: Int): Long = (cx.toLong() shl 32) or (cy.toLong() and 0xffffffffL)
+internal const val CELL = 500f
+internal fun cellKey(cx: Int, cy: Int): Long = (cx.toLong() shl 32) or (cy.toLong() and 0xffffffffL)
 
 /** queueKeys[i]: "crit" — критическая инфраструктура, "" — очередь неизвестна, иначе «6.1» или «1.2,5.1». */
-private class CityIndex(city: CityMap, private val queueKeys: Array<String>) {
+internal class CityIndex(city: CityMap, private val queueKeys: Array<String>) {
+    /** Линия карты: вид, путь, рамка в метрах, исходная линия (для подписей). */
+    data class Line(val kind: String, val path: Path, val box: android.graphics.RectF, val line: MapLine)
     val cells = HashMap<Long, IntArray>()
-    val lines: List<Triple<String, Path, android.graphics.RectF>>
+    val lines: List<Line>
     init {
         val tmp = HashMap<Long, MutableList<Int>>()
         city.buildings.forEachIndexed { i, b -> tmp.getOrPut(cellKey(kotlin.math.floor(b.cx / CELL).toInt(), kotlin.math.floor(b.cy / CELL).toInt())) { mutableListOf() } += i }
@@ -323,7 +327,7 @@ private class CityIndex(city: CityMap, private val queueKeys: Array<String>) {
                 if (x < a) a = x; if (y < b) b = y; if (x > c) c = x; if (y > d) d = y
             }
             if (l.kind == "park" || l.kind == "water") p.close()
-            Triple(l.kind, p, android.graphics.RectF(a, b, c, d))
+            Line(l.kind, p, android.graphics.RectF(a, b, c, d), l)
         }
     }
     /** Пути домов клетки строим лениво, при первом показе. */
@@ -413,10 +417,10 @@ fun CityMapScreen(
     val critical = if (c.dark) Color(0xFF2A2D35) else Color(0xFFE6E3DA)
 
     // Камера: масштаб в пикселях на метр и центр в метрах.
-    var zoom by remember { mutableFloatStateOf(0f) }
-    var center by remember(city) { mutableStateOf(Offset(home?.cx ?: (city.minX + city.maxX) / 2, home?.cy ?: (city.minY + city.maxY) / 2)) }
+    // Камера переживает догрузку свежей карты (тот же город — те же метры), но не смену города.
+    val camera = remember(cid) { MapCamera(Offset(home?.cx ?: (city.minX + city.maxX) / 2, home?.cy ?: (city.minY + city.maxY) / 2)) }
     val scope = rememberCoroutineScope()
-    val zoomAnim = remember { Animatable(1f) }
+    val labels = remember(density, c.ink, c.mapBg) { MapLabels(density, c.ink, c.mapBg) }
 
     // Подсказки: дома на карте и адреса из списка облэнерго, даже если дома на карте нет (null вместо индекса).
     val suggestions: List<Pair<Int?, String>> = remember(query, city, addrIdx, visicomAddr) {
@@ -443,9 +447,18 @@ fun CityMapScreen(
         Row(Modifier.fillMaxSize()) {
             BoxWithConstraints(Modifier.weight(1f).fillMaxHeight().clipToBounds()) {
                 val wpx = constraints.maxWidth.toFloat(); val hpx = constraints.maxHeight.toFloat()
-                if (zoom == 0f) zoom = (min(wpx, hpx) / 650f)
+                camera.viewW = wpx; camera.viewH = hpx
                 // Не даём отдалиться дальше ~12 км: иначе на экране слишком много домов.
-                val minZoom = max(min(wpx / (city.maxX - city.minX), hpx / (city.maxY - city.minY)) * 0.9f, max(wpx, hpx) / 12000f)
+                camera.minZoom = max(min(wpx / (city.maxX - city.minX), hpx / (city.maxY - city.minY)) * 0.9f, max(wpx, hpx) / 12000f)
+                // Ближе всего — 4 dp на метр: дом 10 м шириной в полэкрана, номер дома читается.
+                camera.maxZoom = MaxDpPerMeter * density
+                camera.bounds = android.graphics.RectF(city.minX, city.minY, city.maxX, city.maxY)
+                if (camera.zoom == 0f) camera.zoom = (min(wpx, hpx) / 650f).coerceIn(camera.minZoom, camera.maxZoom)
+                val onTap by rememberUpdatedState { o: Offset ->
+                    val m = camera.toWorld(o)
+                    val hit = index.hit(city, m.x, m.y)
+                    if (placing) { if (hit != null) place(hit) } else { picked = hit; if (hit != null) pending = null }
+                }
                 val drop = remember { Animatable(0f) }
                 LaunchedEffect(picked) { drop.snapTo(0f); drop.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMediumLow)) }
                 val halo = rememberInfiniteTransition(label = "halo").animateFloat(0f, 1f, infiniteRepeatable(tween(2000)), label = "h")
@@ -453,36 +466,23 @@ fun CityMapScreen(
                 Canvas(
                     Modifier.fillMaxSize()
                         .semantics { contentDescription = tr("Мапа будинків міста", "Карта домов города") }
-                        // Ключ city обязателен: center хранится в remember(city), и после
-                        // догрузки свежей карты при первом открытии жест иначе писал бы
-                        // в старый State — масштаб работал, а сдвиг нет.
-                        .pointerInput(city, minZoom) {
-                            detectTransformGestures { _, pan, gz, _ ->
-                                zoom = (zoom * gz).coerceIn(minZoom, 12f)
-                                center -= pan / zoom
-                            }
-                        }
-                        .pointerInput(index, city) {
-                            detectTapGestures { o ->
-                                val mx = center.x + (o.x - wpx / 2f) / zoom
-                                val my = center.y + (o.y - hpx / 2f) / zoom
-                                val hit = index.hit(city, mx, my)
-                                if (placing) { if (hit != null) place(hit) } else { picked = hit; if (hit != null) pending = null }
-                            }
-                        },
+                        // Ключ — сама камера: жест пишет в её состояние, а не в захваченные переменные
+                        // (раньше из-за этого после догрузки карты не работал сдвиг).
+                        .pointerInput(camera) { mapGestures(camera, scope) { o -> onTap(o) } },
                 ) {
-                    val z = zoom * zoomAnim.value
+                    val center = camera.center
+                    val z = camera.zoom
                     val left = center.x - wpx / 2f / z; val right = center.x + wpx / 2f / z
                     val top = center.y - hpx / 2f / z; val bottom = center.y + hpx / 2f / z
                     withTransform({
                         translate(wpx / 2f, hpx / 2f); scale(z, z, Offset.Zero); translate(-center.x, -center.y)
                     }) {
-                        val visible = index.lines.filter { (_, _, r) -> r.right >= left && r.left <= right && r.bottom >= top && r.top <= bottom }
-                        visible.forEach { (k, p, _) ->
+                        val visible = index.lines.filter { (_, _, r, _) -> r.right >= left && r.left <= right && r.bottom >= top && r.top <= bottom }
+                        visible.forEach { (k, p, _, _) ->
                             when (k) { "park" -> drawPath(p, c.mapPark); "water" -> drawPath(p, c.mapWater) }
                         }
                         // Ширина дорог в метрах, но не тоньше 1,5 пикселя.
-                        visible.forEach { (k, p, _) ->
+                        visible.forEach { (k, p, _, _) ->
                             val width = when (k) { "primary" -> 14f; "secondary" -> 11f; "tertiary" -> 9f; "pedestrian" -> 5f; else -> 7f }
                             if (k != "park" && k != "water") drawPath(p, c.mapRoad, style = Stroke(max(width, 1.5f / z), cap = StrokeCap.Round, join = StrokeJoin.Round))
                         }
@@ -526,6 +526,8 @@ fun CityMapScreen(
                             drawPath(p, c.accent, style = Stroke(3.5f / z, join = StrokeJoin.Round))
                         }
                     }
+                    // Подписи улиц и номера домов на нашей схеме (на подложке Visicom свои подписи).
+                    if (!tilesOn) labels.draw(this, city, index, z, left, top, right, bottom, center, wpx, hpx) { i -> addrOf(i) }
                     // Метка выбранного дома (в экранных координатах, чтобы не масштабировалась).
                     picked?.let { i ->
                         val b = city.buildings[i]
@@ -557,7 +559,7 @@ fun CityMapScreen(
                         Column(Modifier.fillMaxWidth().shadow(10.dp, RoundedCornerShape(16.dp)).clip(RoundedCornerShape(16.dp)).background(c.surface)) {
                             suggestions.forEach { (i, a) ->
                                 Text(a, style = Type.bodyBold, color = c.ink, modifier = Modifier.fillMaxWidth().clickable {
-                                    if (i != null) { val b = city.buildings[i]; picked = i; pending = null; center = Offset(b.cx, b.cy); zoom = max(zoom, 2.2f) }
+                                    if (i != null) { val b = city.buildings[i]; picked = i; pending = null; camera.flyTo(scope, b.cx, b.cy, max(camera.zoom, FocusDpPerMeter * density)) }
                                     else { picked = null; pending = a; placing = false }
                                     query = ""
                                 }.padding(horizontal = 16.dp, vertical = 14.dp))
@@ -570,9 +572,9 @@ fun CityMapScreen(
                     Modifier.align(Alignment.CenterEnd).padding(horizontal = 16.dp)
                         .shadow(10.dp, RoundedCornerShape(16.dp)).clip(RoundedCornerShape(16.dp)).background(c.surface),
                 ) {
-                    ZoomButton(Icons.Rounded.Add, tr("Наблизити", "Приблизить")) { zoom = (zoom * 1.5f).coerceAtMost(12f) }
+                    ZoomButton(Icons.Rounded.Add, tr("Наблизити", "Приблизить")) { camera.animateZoomBy(scope, 2f) }
                     Box(Modifier.width(44.dp).height(1.dp).background(c.divider))
-                    ZoomButton(Icons.Rounded.Remove, tr("Віддалити", "Отдалить")) { zoom = (zoom / 1.5f).coerceAtLeast(minZoom) }
+                    ZoomButton(Icons.Rounded.Remove, tr("Віддалити", "Отдалить")) { camera.animateZoomBy(scope, 0.5f) }
                     Box(Modifier.width(44.dp).height(1.dp).background(c.divider))
                     if (VisicomTiles.enabled && !c.dark) {
                         ZoomButton(Icons.Rounded.Layers, if (tilesWanted) tr("Показати схему", "Показать схему") else tr("Показати мапу Візіком", "Показать карту Визиком"),
@@ -582,8 +584,7 @@ fun CityMapScreen(
                         Box(Modifier.width(44.dp).height(1.dp).background(c.divider))
                     }
                     ZoomButton(Icons.Rounded.Home, tr("Мій дім", "Мой дом"), tint = c.accent) {
-                        mine.keys.firstOrNull()?.let { i -> val b = city.buildings[i]; center = Offset(b.cx, b.cy); picked = i }
-                        scope.launch { zoomAnim.snapTo(0.92f); zoomAnim.animateTo(1f, spring(dampingRatio = 0.5f)) }
+                        mine.keys.firstOrNull()?.let { i -> val b = city.buildings[i]; picked = i; camera.flyTo(scope, b.cx, b.cy, max(camera.zoom, FocusDpPerMeter * density)) }
                     }
                 }
                 if (w.twoPane) MapLegend(Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 32.dp), repo.summary(city.region)?.mode)
@@ -890,6 +891,11 @@ private fun ZoomButton(icon: androidx.compose.ui.graphics.vector.ImageVector, de
         Icon(icon, null, tint = tint)
     }
 }
+
+/** Самое близкое приближение, dp экрана на метр. */
+private const val MaxDpPerMeter = 4f
+/** Масштаб при переходе к дому из поиска и кнопкой «мой дом»: виден дом и соседние улицы. */
+private const val FocusDpPerMeter = 1.2f
 
 /** Прозрачность заливки домов поверх подложки Visicom: цвет очереди виден, номера домов под ним читаются. */
 private const val HouseAlpha = 0.55f
