@@ -318,7 +318,7 @@ private fun AppNavHost(repo: OutageRepository, s: Settings, now: LocalDateTime, 
         composable(Routes.Detail) { e ->
             DetailScheduleScreen(repo, s, now, startDay = e.arguments?.getString("day")?.toIntOrNull() ?: 0, onBack = { nav.popBackStack() })
         }
-        composable(Routes.Windows) { WindowsScreen(repo, s, now, onBack = { nav.popBackStack() }) }
+        composable(Routes.Windows) { WindowsScreen(repo, s, now, onBack = { nav.popBackStack() }, update = update) }
         composable(Routes.Widgets) { WidgetsScreen(repo, s, now, onBack = { nav.popBackStack() }) }
     }
 }
