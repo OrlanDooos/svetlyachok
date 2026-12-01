@@ -161,7 +161,7 @@ fun MoreScreen(s: Settings, nav: (String) -> Unit, update: ((Settings) -> Settin
         SCard(Modifier.fillMaxWidth(), radius = 22.dp, padding = PaddingValues(horizontal = 16.dp, vertical = 2.dp)) {
             val rows = listOf(
                 Triple(tr("Мої адреси", "Мои адреса"), "${s.addresses.size}", Routes.Addresses) to (Icons.Rounded.Home to (Status.Green to c.greenSoft)),
-                Triple(tr("Вікна світла", "Окна света"), tr("сьогодні", "сегодня"), Routes.Windows) to (Bolt to (Status.Yellow to c.yellowSoft)),
+                Triple(tr("Встигну?", "Успею?"), tr("прання, бойлер…", "стирка, бойлер…"), Routes.Windows) to (Bolt to (Status.Yellow to c.yellowSoft)),
                 Triple(tr("Області і джерела даних", "Области и источники данных"), "", Routes.Sources) to (Icons.Rounded.Public to (c.accent to c.accentSoft)),
                 Triple(tr("Віджет", "Виджет"), "", Routes.Widgets) to (Icons.Rounded.Widgets to (Status.Blue to Color(0x223B82F6))),
                 Triple(tr("Написати відгук", "Написать отзыв"), "", Routes.Feedback) to (Icons.Rounded.Feedback to (Status.Orange to Color(0x22F97316))),
