@@ -89,7 +89,7 @@ fun OnboardingScreen(repo: OutageRepository, s: Settings, onLang: (Lang) -> Unit
     var queue by rememberSaveable { mutableStateOf<String?>(null) }
     val c = Svetlo.colors
     val w = LocalWindow.current
-    val picked: Address? = region?.let { r -> queue?.let { q -> Address("home", "Дім", house ?: "", LiveRepository.RegionCity[r] ?: "", r, q) } }
+    val picked: Address? = region?.let { r -> queue?.let { q -> Address("home", "Дім", house ?: "", repo.addresses(r)?.placeOf(house) ?: LiveRepository.RegionCity[r] ?: "", r, q) } }
     val finish = { picked?.let(onDone) ?: Unit }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { finish() }
     val page = pager.currentPage
@@ -158,7 +158,7 @@ private fun PageRegion(repo: OutageRepository, region: String?, onPick: (String)
 }
 
 /**
- * Шаг 3: дом. Где есть списки облэнерго «адрес → очередь» (пока Запорожье), ищем дом и берём очередь из списка.
+ * Шаг 3: дом. Где есть списки облэнерго «адрес → очередь» (Запорожье, Ивано-Франковская область), ищем дом и берём очередь из списка.
  * Нет списков или дома в них нет — человек выбирает очередь сам.
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -181,7 +181,7 @@ private fun PageHouse(repo: OutageRepository, region: String, house: String?, qu
                 if (houseQueues == null || houseQueues.size == 1) {
                     Text(tr("Черга ${queue ?: "—"} · з переліку обленерго", "Очередь ${queue ?: "—"} · из списка облэнерго"), style = Type.bodyBold, color = c.greenInk)
                 } else {
-                    Text(tr("Під'їзди будинку в різних чергах. Оберіть свою:", "Подъезды дома в разных очередях. Выберите свою:"), style = Type.small, color = c.ink2)
+                    Text(tr("Будинок є в переліках кількох черг (різні під'їзди або лінії). Оберіть свою:", "Дом есть в списках нескольких очередей (разные подъезды или линии). Выберите свою:"), style = Type.small, color = c.ink2)
                     QueueGrid(houseQueues, queue) { q -> onPick(house, q) }
                 }
                 Text(tr("Інший будинок", "Другой дом"), style = Type.bodyBold, color = c.accent,
@@ -189,7 +189,8 @@ private fun PageHouse(repo: OutageRepository, region: String, house: String?, qu
             }
         }
         idx != null && !manual -> {
-            Text(tr("Знайдіть свій будинок — черга підтягнеться сама з переліку обленерго.", "Найдите свой дом — очередь подтянется сама из списка облэнерго."), style = Type.body, color = c.ink2)
+            Text(if (idx.places) tr("Знайдіть свій будинок: введіть населений пункт і вулицю. Черга підтягнеться сама з переліку обленерго.", "Найдите свой дом: введите населённый пункт и улицу. Очередь подтянется сама из списка облэнерго.")
+                else tr("Знайдіть свій будинок — черга підтягнеться сама з переліку обленерго.", "Найдите свой дом — очередь подтянется сама из списка облэнерго."), style = Type.body, color = c.ink2)
             SCard(Modifier.fillMaxWidth(), radius = 22.dp) {
                 HouseAddressPicker(idx, cancelLabel = tr("Вручну", "Вручную"), onCancel = { manual = true }) { a ->
                     val qs = idx.queuesFor(a)
