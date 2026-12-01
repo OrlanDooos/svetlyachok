@@ -1,13 +1,15 @@
 package ua.svetlo.monitor.ui.screens
 
-import androidx.compose.material.icons.rounded.Layers
-import ua.svetlo.monitor.data.VisicomTiles
 import kotlin.math.roundToInt
-import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.lerp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import ua.svetlo.monitor.data.tr
 import ua.svetlo.monitor.data.Visicom
 import ua.svetlo.monitor.data.Pins
@@ -402,12 +404,14 @@ fun CityMapScreen(
     var query by remember { mutableStateOf("") }
     val w = LocalWindow.current
     val c = Svetlo.colors
-    // Подложка Visicom (улицы, подписи, номера домов) — только в светлой теме: менять цвета их тайлов нельзя.
-    // Кнопка «слои»: житель может выключить подложку и смотреть нашу схему (выбор запоминаем).
-    var tilesWanted by remember { mutableStateOf(VisicomTiles.wanted(ctx)) }
-    val tilesOn = VisicomTiles.enabled && tilesWanted && !c.dark && city.hasOrigin
-    val tileTick by VisicomTiles.loaded.collectAsState()
-    LaunchedEffect(Unit) { VisicomTiles.trim(ctx) }
+    // Подложки Visicom больше нет (с 1.12): улицы и номера домов подписываем сами — названия улиц из OSM,
+    // номера из нашей базы адресов. Старый кеш тайлов удаляем.
+    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { runCatching { java.io.File(ctx.cacheDir, "visicom-tiles").deleteRecursively() } } }
+    // Номер дома для подписи на карте: часть адреса после последней запятой («вулиця Хлібна, 12» → «12»).
+    val houseNumbers = remember(city, s.houseAddr, visicomAddr) {
+        Array(city.buildings.size) { i -> addrOf(i)?.substringAfterLast(',', "")?.trim()?.takeIf { it.isNotEmpty() && it.length <= 9 } }
+    }
+    val labels = remember(c.dark) { MapLabels(c.ink, c.muted, c.mapBg) }
     val density = LocalDensity.current.density
     val neutral = if (c.dark) Color(0xFF3A3E48) else Color(0xFFD3D0C6)
     val critical = if (c.dark) Color(0xFF2A2D35) else Color(0xFFE6E3DA)
@@ -488,36 +492,16 @@ fun CityMapScreen(
                         }
                         val cx0 = kotlin.math.floor(left / CELL).toInt(); val cx1 = kotlin.math.floor(right / CELL).toInt()
                         val cy0 = kotlin.math.floor(top / CELL).toInt(); val cy1 = kotlin.math.floor(bottom / CELL).toInt()
-                        // Дома без известной очереди — часть «нашей» подложки: под тайлами Visicom их не видно.
                         for (cx in cx0..cx1) for (cy in cy0..cy1) {
                             index.pathsFor(cellKey(cx, cy), city)?.forEach { (k, p) ->
-                                if (k == "" || k == "crit" || !tilesOn) drawPath(p, when (k) { "" -> neutral; "crit" -> critical; else -> keyColors[k] ?: neutral })
-                            }
-                        }
-                    }
-                    if (tilesOn) {
-                        tileTick  // перерисовать, когда догрузился тайл
-                        drawVisicomTiles(ctx, city, center, z, wpx, hpx, left, top, right, bottom, density)
-                    }
-                    withTransform({
-                        translate(wpx / 2f, hpx / 2f); scale(z, z, Offset.Zero); translate(-center.x, -center.y)
-                    }) {
-                        val cx0 = kotlin.math.floor(left / CELL).toInt(); val cx1 = kotlin.math.floor(right / CELL).toInt()
-                        val cy0 = kotlin.math.floor(top / CELL).toInt(); val cy1 = kotlin.math.floor(bottom / CELL).toInt()
-                        // Поверх подложки Visicom — дома с известной очередью, полупрозрачно: номера домов Visicom видны.
-                        if (tilesOn) for (cx in cx0..cx1) for (cy in cy0..cy1) {
-                            index.pathsFor(cellKey(cx, cy), city)?.forEach { (k, p) ->
-                                if (k != "" && k != "crit") keyColors[k]?.let { col ->
-                                    drawPath(p, col, alpha = HouseAlpha)
-                                    drawPath(p, col, style = Stroke(1.6f / z, join = StrokeJoin.Round))
-                                }
+                                drawPath(p, when (k) { "" -> neutral; "crit" -> critical; else -> keyColors[k] ?: neutral })
                             }
                         }
                         // Мои дома — цветом своей очереди и с обводкой.
                         mine.forEach { (i, a) ->
                             val b = city.buildings[i]
                             val p = Path().apply { val n = b.points.size / 2; for (k in 0 until n) { if (k == 0) moveTo(b.points[0], b.points[1]) else lineTo(b.points[2 * k], b.points[2 * k + 1]) }; close() }
-                            drawPath(p, houseLook(repo, a.region, listOf(a.queue), now).first, alpha = if (tilesOn) HouseAlpha else 1f)
+                            drawPath(p, houseLook(repo, a.region, listOf(a.queue), now).first, )
                             drawPath(p, c.ink, style = Stroke(2.4f / z))
                         }
                         picked?.let { i ->
@@ -526,6 +510,8 @@ fun CityMapScreen(
                             drawPath(p, c.accent, style = Stroke(3.5f / z, join = StrokeJoin.Round))
                         }
                     }
+                    // Подписи улиц и номера домов — в экранных координатах, поверх домов, под меткой.
+                    labels.draw(drawContext.canvas.nativeCanvas, city, index, houseNumbers, center, z, wpx, hpx, density, picked)
                     // Метка выбранного дома (в экранных координатах, чтобы не масштабировалась).
                     picked?.let { i ->
                         val b = city.buildings[i]
@@ -574,28 +560,13 @@ fun CityMapScreen(
                     Box(Modifier.width(44.dp).height(1.dp).background(c.divider))
                     ZoomButton(Icons.Rounded.Remove, tr("Віддалити", "Отдалить")) { zoom = (zoom / 1.5f).coerceAtLeast(minZoom) }
                     Box(Modifier.width(44.dp).height(1.dp).background(c.divider))
-                    if (VisicomTiles.enabled && !c.dark) {
-                        ZoomButton(Icons.Rounded.Layers, if (tilesWanted) tr("Показати схему", "Показать схему") else tr("Показати мапу Візіком", "Показать карту Визиком"),
-                            tint = if (tilesWanted) c.accent else c.ink) {
-                            tilesWanted = !tilesWanted; VisicomTiles.setWanted(ctx, tilesWanted)
-                        }
-                        Box(Modifier.width(44.dp).height(1.dp).background(c.divider))
-                    }
                     ZoomButton(Icons.Rounded.Home, tr("Мій дім", "Мой дом"), tint = c.accent) {
                         mine.keys.firstOrNull()?.let { i -> val b = city.buildings[i]; center = Offset(b.cx, b.cy); picked = i }
                         scope.launch { zoomAnim.snapTo(0.92f); zoomAnim.animateTo(1f, spring(dampingRatio = 0.5f)) }
                     }
                 }
                 if (w.twoPane) MapLegend(Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 32.dp), repo.summary(city.region)?.mode)
-                val uri = LocalUriHandler.current
-                // Подпись Visicom (оферта п. 5.5) должна быть видна всегда: под строкой поиска, а не под карточкой дома.
-                if (tilesOn) {
-                    if (suggestions.isEmpty()) Text("${VisicomTiles.Attribution} · " + "контури © OpenStreetMap",
-                        style = Type.tiny, color = c.ink,
-                        modifier = Modifier.align(Alignment.TopStart).padding(start = 16.dp, top = 82.dp, end = 16.dp)
-                            .clip(RoundedCornerShape(6.dp)).background(c.surface.copy(alpha = 0.85f))
-                            .clickable { uri.openUri(VisicomTiles.Site) }.padding(horizontal = 6.dp, vertical = 2.dp))
-                } else Text(tr("© учасники OpenStreetMap · адреси © Візіком", "© участники OpenStreetMap · адреса © Визиком"), style = Type.tiny, color = c.muted,
+                Text(tr("© учасники OpenStreetMap · адреси © Візіком", "© участники OpenStreetMap · адреса © Визиком"), style = Type.tiny, color = c.muted,
                     modifier = Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = if (!w.twoPane && picked != null) 8.dp else if (w.useRail) 12.dp else BottomBarSpace + 4.dp))
             }
             if (w.twoPane) {
@@ -891,41 +862,119 @@ private fun ZoomButton(icon: androidx.compose.ui.graphics.vector.ImageVector, de
     }
 }
 
-/** Прозрачность заливки домов поверх подложки Visicom: цвет очереди виден, номера домов под ним читаются. */
-private const val HouseAlpha = 0.55f
-
 /**
- * Тайлы Visicom в экранных координатах. Наша карта — в метрах от начала координат города (равнопромежуточная),
- * тайлы — в веб-Меркаторе, поэтому углы каждого тайла пересчитываем через долготу/широту (внутри тайла разница < 1 пикселя).
- * Пока тайл грузится, рисуем увеличенный кусок уже загруженного тайла уровнем выше.
+ * Подписи на карте города, которые раньше давала подложка Visicom: названия улиц (из OSM, вдоль дороги)
+ * и номера домов (из нашей базы адресов, по центру дома, только если номер помещается в контур).
+ * Рисуем прямо на Android-канве в экранных координатах: размер текста не зависит от масштаба.
  */
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawVisicomTiles(
-    ctx: android.content.Context, city: CityMap, center: Offset, z: Float, wpx: Float, hpx: Float,
-    left: Float, top: Float, right: Float, bottom: Float, density: Float,
-) {
-    val tz = VisicomTiles.zoomFor(z, density, city.originLat)
-    val (lonL, latT) = city.toLonLat(left, top)
-    val (lonR, latB) = city.toLonLat(right, bottom)
-    val x0 = VisicomTiles.tileX(lonL, tz); val x1 = VisicomTiles.tileX(lonR, tz)
-    val y0 = VisicomTiles.tileY(latT, tz); val y1 = VisicomTiles.tileY(latB, tz)
-    if ((x1 - x0 + 1) * (y1 - y0 + 1) > 80) return
-    fun scr(x: Int, y: Int): IntOffset {
-        val (mx, my) = city.fromLonLat(VisicomTiles.lon(x, tz), VisicomTiles.lat(y, tz))
-        return IntOffset((wpx / 2f + (mx - center.x) * z).roundToInt(), (hpx / 2f + (my - center.y) * z).roundToInt())
+private class MapLabels(ink: Color, muted: Color, bg: Color) {
+    private class Road(val name: String, val pts: FloatArray, val minX: Float, val minY: Float, val maxX: Float, val maxY: Float, val rank: Int)
+    private var roadsOf: CityMap? = null
+    private var roads: List<Road> = emptyList()
+
+    private fun paint(color: Color, sizeSp: Float, bold: Boolean, halo: Boolean) = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        this.color = color.toArgb(); textSize = sizeSp
+        typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, if (bold) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+        textAlign = android.graphics.Paint.Align.LEFT
+        if (halo) { style = android.graphics.Paint.Style.STROKE; strokeJoin = android.graphics.Paint.Join.ROUND }
     }
-    for (x in x0..x1) for (y in y0..y1) {
-        val a = scr(x, y); val b = scr(x + 1, y + 1)
-        val size = IntSize(b.x - a.x, b.y - a.y)
-        if (size.width <= 0 || size.height <= 0) continue
-        val img = VisicomTiles.get(ctx, tz, x, y)
-        if (img != null) { drawImage(img, dstOffset = a, dstSize = size, filterQuality = FilterQuality.Medium); continue }
-        for (up in 1..4) {
-            val pz = tz - up; if (pz < VisicomTiles.MinZ) break
-            val parent = VisicomTiles.cached(pz, x shr up, y shr up) ?: continue
-            val part = 256 shr up
-            drawImage(parent, srcOffset = IntOffset((x - ((x shr up) shl up)) * part, (y - ((y shr up) shl up)) * part),
-                srcSize = IntSize(part, part), dstOffset = a, dstSize = size, filterQuality = FilterQuality.Medium)
-            break
+    private val street = paint(muted.copy(alpha = 1f).let { lerp(it, ink, 0.45f) }, 1f, false, false)
+    private val streetHalo = paint(bg, 1f, false, true)
+    private val number = paint(ink, 1f, true, false)
+    private val numberHalo = paint(bg.copy(alpha = 0.8f), 1f, true, true)
+    private val path = android.graphics.Path()
+    private val placed = ArrayList<FloatArray>()  // x, y, радиус уже поставленных подписей улиц
+
+    private fun roads(city: CityMap): List<Road> {
+        if (roadsOf === city) return roads
+        val rank = mapOf("primary" to 0, "secondary" to 1, "tertiary" to 2, "residential" to 3, "pedestrian" to 4)
+        roads = city.lines.mapNotNull { l ->
+            val r = rank[l.kind] ?: return@mapNotNull null
+            val name = l.name?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            var a = Float.MAX_VALUE; var b = Float.MAX_VALUE; var c = -Float.MAX_VALUE; var d = -Float.MAX_VALUE
+            for (k in 0 until l.points.size / 2) { val x = l.points[2 * k]; val y = l.points[2 * k + 1]; if (x < a) a = x; if (y < b) b = y; if (x > c) c = x; if (y > d) d = y }
+            Road(shortStreet(name), l.points, a, b, c, d, r)
+        }.sortedBy { it.rank }
+        roadsOf = city
+        return roads
+    }
+
+    fun draw(cv: android.graphics.Canvas, city: CityMap, index: CityIndex, numbers: Array<String?>, center: Offset, z: Float,
+             wpx: Float, hpx: Float, density: Float, picked: Int?) {
+        val dpPerM = z / density
+        val left = center.x - wpx / 2f / z; val right = center.x + wpx / 2f / z
+        val top = center.y - hpx / 2f / z; val bottom = center.y + hpx / 2f / z
+        fun sx(x: Float) = wpx / 2f + (x - center.x) * z
+        fun sy(y: Float) = hpx / 2f + (y - center.y) * z
+        placed.clear()
+        // Улицы: с масштаба ~1 км на 350 dp; на дальних — только крупные.
+        if (dpPerM >= 0.18f) {
+            val maxRank = when { dpPerM >= 0.45f -> 4; dpPerM >= 0.3f -> 2; else -> 1 }
+            val size = 11.5f * density
+            street.textSize = size; streetHalo.textSize = size; streetHalo.strokeWidth = 3f * density
+            val minGap = 160f * density
+            var count = 0
+            for (r in roads(city)) {
+                if (r.rank > maxRank || count >= 60) continue
+                if (r.maxX < left || r.minX > right || r.maxY < top || r.minY > bottom) continue
+                val n = r.pts.size / 2
+                // Длина дороги на экране и её середина.
+                var len = 0f
+                for (k in 1 until n) len += kotlin.math.hypot(r.pts[2 * k] - r.pts[2 * k - 2], r.pts[2 * k + 1] - r.pts[2 * k - 1]) * z
+                val tw = street.measureText(r.name)
+                if (len < tw + 24f * density) continue
+                // Точка посередине дороги.
+                var half = len / 2f; var mx = sx(r.pts[0]); var my = sy(r.pts[1])
+                for (k in 1 until n) {
+                    val seg = kotlin.math.hypot(r.pts[2 * k] - r.pts[2 * k - 2], r.pts[2 * k + 1] - r.pts[2 * k - 1]) * z
+                    if (seg >= half) { val t = half / seg; mx = sx(r.pts[2 * k - 2] + (r.pts[2 * k] - r.pts[2 * k - 2]) * t); my = sy(r.pts[2 * k - 1] + (r.pts[2 * k + 1] - r.pts[2 * k - 1]) * t); break }
+                    half -= seg
+                }
+                if (mx < -tw || mx > wpx + tw || my < 0 || my > hpx) continue
+                val rad = tw / 2f + 4f * density
+                if (placed.any { p -> kotlin.math.hypot(p[0] - mx, p[1] - my) < p[2] + rad || (p[3] == r.name.hashCode().toFloat() && kotlin.math.hypot(p[0] - mx, p[1] - my) < minGap + tw) }) continue
+                // Текст читается слева направо: если дорога идёт справа налево, ведём путь с конца.
+                val rev = r.pts[2 * (n - 1)] < r.pts[0]
+                path.reset()
+                for (k in 0 until n) { val q = if (rev) n - 1 - k else k; val x = sx(r.pts[2 * q]); val y = sy(r.pts[2 * q + 1]); if (k == 0) path.moveTo(x, y) else path.lineTo(x, y) }
+                val h = (len - tw) / 2f; val v = size * 0.35f
+                cv.drawTextOnPath(r.name, path, h, v, streetHalo)
+                cv.drawTextOnPath(r.name, path, h, v, street)
+                placed += floatArrayOf(mx, my, rad, r.name.hashCode().toFloat())
+                count++
+            }
+        }
+        // Номера домов: когда дома достаточно крупные; номер — только если помещается в контур дома.
+        if (dpPerM >= 0.5f) {
+            val size = (if (dpPerM >= 2f) 11f else 10f) * density
+            number.textSize = size; numberHalo.textSize = size; numberHalo.strokeWidth = 2.5f * density
+            number.textAlign = android.graphics.Paint.Align.CENTER; numberHalo.textAlign = android.graphics.Paint.Align.CENTER
+            val cx0 = kotlin.math.floor(left / CELL).toInt(); val cx1 = kotlin.math.floor(right / CELL).toInt()
+            val cy0 = kotlin.math.floor(top / CELL).toInt(); val cy1 = kotlin.math.floor(bottom / CELL).toInt()
+            for (cx in cx0..cx1) for (cy in cy0..cy1) index.cells[cellKey(cx, cy)]?.forEach { i ->
+                val t = numbers[i] ?: return@forEach
+                val b = city.buildings[i]
+                if (b.maxX < left || b.minX > right || b.maxY < top || b.minY > bottom) return@forEach
+                val w = (b.maxX - b.minX) * z; val hgt = (b.maxY - b.minY) * z
+                val tw = number.measureText(t)
+                if (w < tw * 0.95f || hgt < size * 0.9f) return@forEach
+                val x = sx(b.cx); val y = sy(b.cy)
+                // У выбранного дома метка и карточка с адресом — номер под меткой не нужен.
+                if (i == picked || placed.any { p -> kotlin.math.hypot(p[0] - x, p[1] - y) < p[2] * 0.8f }) return@forEach
+                cv.drawText(t, x, y + size * 0.35f, numberHalo)
+                cv.drawText(t, x, y + size * 0.35f, number)
+            }
         }
     }
+}
+
+/** «вулиця Хлібна» → «вул. Хлібна»: подписи на карте короче. */
+private fun shortStreet(name: String): String {
+    val pre = listOf("вулиця " to "вул. ", "проспект " to "просп. ", "провулок " to "пров. ", "бульвар " to "бульв. ", "площа " to "пл. ",
+        "узвіз " to "узв. ", "проїзд " to "пр-д ", "улица " to "ул. ", "переулок " to "пер. ")
+    for ((a, b) in pre) {
+        if (name.startsWith(a, ignoreCase = true)) return b + name.substring(a.length)
+        if (name.endsWith(" " + a.trim(), ignoreCase = true)) return name.dropLast(a.trim().length).trimEnd() + " " + b.trim()
+    }
+    return name
 }
