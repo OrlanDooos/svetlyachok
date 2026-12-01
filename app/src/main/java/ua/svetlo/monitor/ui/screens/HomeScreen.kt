@@ -123,6 +123,7 @@ fun HomeScreen(
         HomeHeader(s, now, onAddresses, onNotif)
         AddressChips(s, onSelect)
         StatusChips(s, state, onRefresh)
+        ua.svetlo.monitor.ui.components.UpdateBanner()
     }
     val status: @Composable () -> Unit = { StatusCard(state, now, supported, s.selected.queue) }
     val todayCard: @Composable () -> Unit = {
@@ -358,6 +359,7 @@ private fun LargeHome(s: Settings, state: NowState, now: LocalDateTime, onAddres
             Text(listOf(s.selected.labelName, s.selected.street.shortStreet()).filter { it.isNotBlank() }.joinToString(" · "), style = Type.h2, color = c.ink, modifier = Modifier.weight(1f))
             Icon(Icons.Rounded.KeyboardArrowDown, null, tint = c.ink, modifier = Modifier.size(32.dp))
         }
+        ua.svetlo.monitor.ui.components.UpdateBanner()
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(bg).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Icon(if (state.lightOn == true) Bolt else BoltOff, null, tint = Color.White, modifier = Modifier.size(48.dp))

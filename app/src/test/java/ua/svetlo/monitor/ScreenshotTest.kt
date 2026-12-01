@@ -21,6 +21,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import ua.svetlo.monitor.data.Lang
+import ua.svetlo.monitor.data.AppUpdate
 import ua.svetlo.monitor.data.Address
 import ua.svetlo.monitor.data.LiveRepository
 import ua.svetlo.monitor.data.ScheduleStore
@@ -72,6 +73,12 @@ class ScreenshotTest(private val device: String, private val qualifiers: String)
         LiveRepository(store)
     }
 
+    private val upd = AppUpdate.Info(99, "1.14", "https://example.invalid/a.apk", null, 0, "Кнопка «Оновити»: застосунок сам завантажує нову версію.", 0)
+    private fun withUpdate(st: AppUpdate.State, block: () -> Unit) {
+        AppUpdate.setStateForTest(st)
+        try { block() } finally { AppUpdate.setStateForTest(AppUpdate.State.None) }
+    }
+
     private fun shot(name: String, route: String, s: Settings = on, fontScale: Float? = null, waitNetMs: Long = 0, at: LocalDateTime = now) {
         RuntimeEnvironment.setQualifiers(qualifiers)
         if (fontScale != null) RuntimeEnvironment.setFontScale(fontScale)
@@ -100,6 +107,10 @@ class ScreenshotTest(private val device: String, private val qualifiers: String)
     @Test fun windows() = shot("windows", Routes.Windows)
     @Test fun windowsRuZp() = shot("windows_ru_zp", Routes.Windows, on.copy(selectedId = "parents", lang = Lang.Ru))
     @Test fun more() = shot("more", Routes.More)
+    /** Вышла новая версия: карточка «Оновити» на главной; скачивание; устаревшая версия (ниже min). */
+    @Test fun homeUpdate() = withUpdate(AppUpdate.State.Available(upd)) { shot("home_update", Routes.Home) }
+    @Test fun homeUpdateDownloading() = withUpdate(AppUpdate.State.Downloading(upd, 0.42f)) { shot("home_update_dl", Routes.Home, on.copy(theme = ThemeMode.Dark)) }
+    @Test fun moreUpdateOutdated() = withUpdate(AppUpdate.State.Available(upd.copy(min = 999))) { shot("more_update_outdated", Routes.More) }
     @Test fun moreDark() = shot("more_dark", Routes.More, on.copy(theme = ThemeMode.Dark))
     @Test fun onboarding() = shot("onboarding", Routes.Onboarding, Settings())
     /** Первый запуск: область → поиск дома → очередь из списка облэнерго. */
