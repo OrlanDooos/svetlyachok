@@ -19,7 +19,7 @@ if git -C "$work" init -q -b apk && git -C "$work" fetch -q --depth 1 "$url" apk
   git -C "$work" checkout -q FETCH_HEAD -- . 2>/dev/null || true
 fi
 for apk in "$@"; do
-  badge="$("$aapt2" dump badging "$apk" | head -1)"
+  badge="$("$aapt2" dump badging "$apk" | awk 'NR==1')"
   pkg="$(sed -n "s/.*package: name='\([^']*\)'.*/\1/p" <<<"$badge")"
   code="$(sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" <<<"$badge")"
   name="$(sed -n "s/.*versionName='\([^']*\)'.*/\1/p" <<<"$badge")"
