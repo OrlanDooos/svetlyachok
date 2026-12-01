@@ -34,13 +34,23 @@ const t = await jwt(good); assert.strictEqual(await verifyGithubOidc(t.slice(0, 
 console.log("oidc ok");
 
 // Telegram-бот: отзывы и тревоги сторожа.
-import { validateFeedback, feedbackMessage, diffIssues, esc } from "./src/telegram.js";
+import { validateFeedback, feedbackMessage, diffIssues, esc, cleanCtx, parseReplies } from "./src/telegram.js";
 assert.strictEqual(validateFeedback({ text: "Не бачу свою чергу", install: A }), null);
 assert.notStrictEqual(validateFeedback({ text: "ok", install: A }), null);
 assert.notStrictEqual(validateFeedback({ text: "x".repeat(2001), install: A }), null);
 assert.notStrictEqual(validateFeedback({ text: "нормальний текст", install: "nope" }), null);
 assert.ok(feedbackMessage({ text: "<script>", contact: "@me", app: "1.5" }).includes("&lt;script&gt;"));
 assert.strictEqual(esc("a&b"), "a&amp;b");
+assert.strictEqual(validateFeedback({ text: "Не та черга", install: A, kind: "queue", ctx: { queue: "3.2" } }), null);
+assert.notStrictEqual(validateFeedback({ text: "Не та черга", install: A, kind: "spam" }), null);
+assert.notStrictEqual(validateFeedback({ text: "Не та черга", install: A, ctx: { a: "x".repeat(900) } }), null);
+assert.notStrictEqual(validateFeedback({ text: "Не та черга", install: A, parent: "1" }), null);
+assert.deepStrictEqual(cleanCtx({ address: " вул. Хлібна, 5 ", queue: "3.2", evil: "x", status: 5 }), { address: "вул. Хлібна, 5", queue: "3.2" });
+{ const m = feedbackMessage({ text: "Графік інший", kind: "schedule", ctx: { address: "вул. <b>", queue: "3.2", status: "світло є" }, app: "1.12" }, 42);
+  assert.ok(m.includes("#42") && m.includes("Ошибка в графике") && m.includes("очередь 3.2") && m.includes("&lt;b&gt;") && m.includes("Приложение показывало: світло є")); }
+assert.ok(feedbackMessage({ text: "дякую", parent: 42 }, 43).includes("на #42"));
+assert.deepStrictEqual(parseReplies('[{"t":"ok","at":1},{"x":1}]'), [{ t: "ok", at: 1 }]);
+assert.deepStrictEqual(parseReplies("oops"), []);
 let d = diffIssues({}, [{ number: 7, title: "⚠️ Київ: нет графика" }]);
 assert.strictEqual(d.opened.length, 1);
 d = diffIssues(d.next, []);

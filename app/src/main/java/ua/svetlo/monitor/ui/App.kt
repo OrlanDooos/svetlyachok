@@ -45,6 +45,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -103,7 +104,9 @@ object Routes {
     const val Sources = "sources"
     const val Windows = "windows"
     const val Widgets = "widgets"
-    const val Feedback = "feedback"
+    const val Feedback = "feedback?kind={kind}"
+    /** Отзыв с выбранной темой (Feedback.Kind.wire); без темы — «Інше» или черновик. */
+    fun feedback(kind: String? = null) = if (kind == null) "feedback" else "feedback?kind=$kind"
     const val Detail = "detail?day={day}"
     fun detail(day: Int = 0) = "detail?day=$day"
 }
@@ -114,7 +117,7 @@ private val Tabs: List<Tab> get() = listOf(
     Tab(Routes.Home, tr("Головна", "Главная"), Icons.Rounded.Home, setOf(Routes.Home)),
     Tab(Routes.Map, tr("Мапа", "Карта"), Icons.Rounded.Map, setOf(Routes.Map, Routes.City, Routes.Area)),
     Tab(Routes.Schedule, tr("Графік", "График"), Icons.Rounded.CalendarMonth, setOf(Routes.Schedule, Routes.Windows, Routes.Detail)),
-    Tab(Routes.More, tr("Ще", "Ещё"), Icons.Rounded.Tune, setOf(Routes.More, Routes.Addresses, Routes.Notif, Routes.Sources, Routes.Widgets)),
+    Tab(Routes.More, tr("Ще", "Ещё"), Icons.Rounded.Tune, setOf(Routes.More, Routes.Addresses, Routes.Notif, Routes.Sources, Routes.Widgets, Routes.Feedback)),
 )
 
 /** Высота нижней панели вместе с системной навигацией (меряется при отрисовке; крупный шрифт делает её выше). */
@@ -128,8 +131,9 @@ val BottomBarSpace: androidx.compose.ui.unit.Dp
 fun SvetloRoot(vm: AppViewModel) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val now by vm.now.collectAsStateWithLifecycle()
+    val open by vm.openRoute.collectAsStateWithLifecycle()
     val s = settings ?: return
-    SvetloContent(vm.repo, s, now, vm::update, onRefresh = vm::refresh)
+    SvetloContent(vm.repo, s, now, vm::update, onRefresh = vm::refresh, openRoute = open, onOpened = { vm.openRoute.value = null })
 }
 
 /** Всё приложение без ViewModel: так его можно отрисовать в тестах со скриншотами. */
@@ -141,6 +145,9 @@ fun SvetloContent(
     update: ((Settings) -> Settings) -> Unit,
     startRoute: String? = null,
     onRefresh: () -> Unit = {},
+    /** Экран, который надо открыть поверх текущего (нажали на уведомление). */
+    openRoute: String? = null,
+    onOpened: () -> Unit = {},
 ) {
     I18n.lang = s.lang
     // При смене языка пересоздаём интерфейс, чтобы все строки перечитались, и остаёмся в «Ещё».
@@ -150,15 +157,19 @@ fun SvetloContent(
     SvetloTheme(mode = s.theme, largeText = s.largeText) {
         BoxWithConstraints(Modifier.fillMaxSize().background(Svetlo.colors.bg)) {
             CompositionLocalProvider(LocalWindow provides WindowLayout(maxWidth, maxHeight)) {
-                key(s.lang) { AppShell(repo, s, now, update, langStart ?: startRoute, onRefresh) }
+                key(s.lang) { AppShell(repo, s, now, update, langStart ?: startRoute, onRefresh, openRoute, onOpened) }
             }
         }
     }
 }
 
 @Composable
-private fun AppShell(repo: OutageRepository, s: Settings, now: LocalDateTime, update: ((Settings) -> Settings) -> Unit, startRoute: String?, onRefresh: () -> Unit) {
+private fun AppShell(repo: OutageRepository, s: Settings, now: LocalDateTime, update: ((Settings) -> Settings) -> Unit, startRoute: String?, onRefresh: () -> Unit,
+                     openRoute: String? = null, onOpened: () -> Unit = {}) {
     val nav = rememberNavController()
+    LaunchedEffect(openRoute, s.onboarded) {
+        if (openRoute != null && s.onboarded) { runCatching { nav.navigate(openRoute) { launchSingleTop = true } }; onOpened() }
+    }
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
     val w = LocalWindow.current
@@ -296,13 +307,14 @@ private fun AppNavHost(repo: OutageRepository, s: Settings, now: LocalDateTime, 
         composable(Routes.Schedule) {
             ScheduleScreen(repo, s, now, onRefresh = onRefresh, onWindows = { nav.navigate(Routes.Windows) },
                 onDetail = { d -> nav.navigate(Routes.detail(d)) },
+                onFeedback = { nav.navigate(Routes.feedback("schedule")) },
                 onRemind = { on -> update { it.copy(remindMinutes = if (on) 15 else 0) } })
         }
         composable(Routes.More) { MoreScreen(s, nav = { nav.navigate(it) }, update = update) }
         composable(Routes.Addresses) { AddressesScreen(repo, s, now, onBack = { nav.popBackStack() }, update = update) }
         composable(Routes.Notif) { NotifScreen(s, onBack = { nav.popBackStack() }, update = update) }
         composable(Routes.Sources) { SourcesScreen(repo, onBack = { nav.popBackStack() }) }
-        composable(Routes.Feedback) { FeedbackScreen(s, onBack = { nav.popBackStack() }) }
+        composable(Routes.Feedback) { e -> FeedbackScreen(repo, s, now, kind = e.arguments?.getString("kind"), onBack = { nav.popBackStack() }) }
         composable(Routes.Detail) { e ->
             DetailScheduleScreen(repo, s, now, startDay = e.arguments?.getString("day")?.toIntOrNull() ?: 0, onBack = { nav.popBackStack() })
         }

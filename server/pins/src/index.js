@@ -20,8 +20,9 @@ const DAY = 86400;
 const MAX_PER_INSTALL_DAY = 20;
 const MAX_PER_IP_DAY = 60;
 
-const json = (obj, status = 200) => new Response(JSON.stringify(obj), {
-  status, headers: { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*", "cache-control": status === 200 ? "public, max-age=300" : "no-store" },
+// noStore — личные ответы (отзывы установки): не кешировать.
+const json = (obj, status = 200, noStore = false) => new Response(JSON.stringify(obj), {
+  status, headers: { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*", "cache-control": status === 200 && !noStore ? "public, max-age=300" : "no-store" },
 });
 
 async function sha256(s) {

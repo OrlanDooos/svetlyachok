@@ -38,8 +38,17 @@ CREATE TABLE IF NOT EXISTS feedback (
   region  TEXT,
   device  TEXT,
   created INTEGER NOT NULL,
-  sent    INTEGER NOT NULL DEFAULT 0
+  sent    INTEGER NOT NULL DEFAULT 0,
+  -- с 1.12: тема, что видел пользователь (JSON), id сообщения в Telegram, ответы владельца (JSON [{t, at}]).
+  kind    TEXT,
+  ctx     TEXT,
+  tg_msg  INTEGER,
+  reply   TEXT,
+  replied INTEGER,
+  parent  INTEGER
 );
+-- Миграция существующей базы: migrations/2026-12-feedback-replies.sql
+CREATE INDEX IF NOT EXISTS feedback_tg ON feedback(tg_msg);
 CREATE INDEX IF NOT EXISTS feedback_install_day ON feedback(install, created);
 CREATE INDEX IF NOT EXISTS feedback_ip_day ON feedback(ip_hash, created);
 
