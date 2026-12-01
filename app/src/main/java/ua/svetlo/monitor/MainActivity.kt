@@ -19,4 +19,11 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent { SvetloRoot(vm) }
     }
+
+    override fun onResume() {
+        super.onResume()
+        // Вернулись из настроек «Разрешить установку» — продолжаем обновление; заодно проверяем новую версию.
+        ua.svetlo.monitor.data.AppUpdate.resume(this)
+        vm.checkUpdate()
+    }
 }

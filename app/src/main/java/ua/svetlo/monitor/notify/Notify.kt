@@ -39,6 +39,7 @@ object Notifications {
     const val REMIND = "remind"
     const val CHANGES = "changes"
     const val EMERGENCY = "emergency"
+    const val UPDATES = "updates"
 
     fun createChannels(ctx: Context) {
         if (Build.VERSION.SDK_INT < 26) return
@@ -46,6 +47,7 @@ object Notifications {
         nm.createNotificationChannel(NotificationChannel(REMIND, "Нагадування про відключення", NotificationManager.IMPORTANCE_HIGH))
         nm.createNotificationChannel(NotificationChannel(CHANGES, "Зміни графіка", NotificationManager.IMPORTANCE_DEFAULT))
         nm.createNotificationChannel(NotificationChannel(EMERGENCY, "Аварійні відключення", NotificationManager.IMPORTANCE_HIGH))
+        nm.createNotificationChannel(NotificationChannel(UPDATES, "Оновлення застосунку", NotificationManager.IMPORTANCE_DEFAULT))
     }
 
     fun allowed(ctx: Context): Boolean =
@@ -61,7 +63,7 @@ object Notifications {
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(open).setAutoCancel(true)
             .setSilent(silent)
-            .setPriority(if (channel == CHANGES) NotificationCompat.PRIORITY_DEFAULT else NotificationCompat.PRIORITY_HIGH)
+            .setPriority(if (channel == CHANGES || channel == UPDATES) NotificationCompat.PRIORITY_DEFAULT else NotificationCompat.PRIORITY_HIGH)
             .build()
         try { NotificationManagerCompat.from(ctx).notify(id, n) } catch (_: SecurityException) {}
     }
@@ -180,7 +182,20 @@ class RefreshWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
         }
         Reminders.reschedule(applicationContext, repo, s)
         Widget.updateAll(applicationContext)
+        notifyUpdate(s)
         return Result.success()
+    }
+
+    /** Новая версия приложения: одно уведомление на версию (проверка не чаще раза в 6 часов). */
+    private suspend fun notifyUpdate(s: Settings) {
+        val info = runCatching { ua.svetlo.monitor.data.AppUpdate.check(applicationContext, 6 * 3600_000L) }.getOrNull() ?: return
+        val prefs = applicationContext.getSharedPreferences("update", Context.MODE_PRIVATE)
+        if (prefs.getInt("notified", 0) >= info.code) return
+        Notifications.show(applicationContext, 300, Notifications.UPDATES,
+            tr("Вийшов Світлячок ${info.name}", "Вышел Светлячок ${info.name}"),
+            info.notes ?: tr("Відкрийте застосунок і натисніть «Оновити».", "Откройте приложение и нажмите «Обновить»."),
+            silent = quiet(s, LocalDateTime.now(DataSource.Kyiv)))
+        prefs.edit().putInt("notified", info.code).apply()
     }
 
     companion object {

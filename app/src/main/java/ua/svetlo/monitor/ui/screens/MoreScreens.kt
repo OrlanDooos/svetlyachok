@@ -196,13 +196,13 @@ fun MoreScreen(s: Settings, nav: (String) -> Unit, update: ((Settings) -> Settin
     if (w.twoPane) {
         Row(Modifier.fillMaxSize().padding(horizontal = w.gutter), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text(tr("Ще", "Ещё"), style = Type.h1, color = c.ink); tools(); about()
+                Text(tr("Ще", "Ещё"), style = Type.h1, color = c.ink); ua.svetlo.monitor.ui.components.UpdateBanner(); tools(); about()
             }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Box(Modifier.height(30.dp)); settings()
             }
         }
-    } else ScreenColumn { Text(tr("Ще", "Ещё"), style = Type.h1, color = c.ink); tools(); settings(); about() }
+    } else ScreenColumn { Text(tr("Ще", "Ещё"), style = Type.h1, color = c.ink); ua.svetlo.monitor.ui.components.UpdateBanner(); tools(); settings(); about() }
 }
 
 /** Цвет и подпись статуса адреса для карточек. */
