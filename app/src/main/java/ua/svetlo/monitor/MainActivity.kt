@@ -23,6 +23,13 @@ class MainActivity : ComponentActivity() {
         setContent { SvetloRoot(vm) }
     }
 
+    override fun onResume() {
+        super.onResume()
+        // Вернулись из настроек «Разрешить установку» — продолжаем обновление; заодно проверяем новую версию.
+        ua.svetlo.monitor.data.AppUpdate.resume(this)
+        vm.checkUpdate()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         intent.getStringExtra(Notifications.OPEN)?.let { vm.openRoute.value = it }

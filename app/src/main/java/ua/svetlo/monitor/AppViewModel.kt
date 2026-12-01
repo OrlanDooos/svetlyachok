@@ -70,6 +70,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private var lastRefresh = 0L
 
+    /** Проверка новой версии приложения (сама не чаще раза в 3 часа). */
+    fun checkUpdate() {
+        viewModelScope.launch { runCatching { ua.svetlo.monitor.data.AppUpdate.check(getApplication()) } }
+    }
+
     /** Проверка новых графиков. Не чаще раза в 30 секунд. */
     fun refresh() {
         if (_refreshing.value) return
