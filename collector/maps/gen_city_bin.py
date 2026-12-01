@@ -139,6 +139,7 @@ for e in B.values():
 # Адреса из Visicom (© Візіком; collector/maps/visicom_fill.py) — только для домов без адреса в OSM. Флаг 8.
 visicom = 0
 vf = os.path.join(tiles, 'visicom.json')
+vc = {}
 if os.path.exists(vf):
     vc = json.load(open(vf))
     for i, (si, fl, pts, e) in enumerate(blds):
@@ -226,6 +227,7 @@ if os.environ.get('QUEUE_OUT'):
     queue = []
     for si, fl, pts, e in blds:
         if si >= 0 and not fl & 2: continue
+        if str(e['id']) in vc: continue   # Visicom уже отвечал (в т. ч. «не знаю» — пустая строка): не спрашиваем снова
         g = e['geometry'][:-1] if e['geometry'][0] == e['geometry'][-1] else e['geometry']
         if len(g) < 3: continue
         m = [((p['lon'] - lon0) * kx, (p['lat'] - lat0) * ky) for p in g]
