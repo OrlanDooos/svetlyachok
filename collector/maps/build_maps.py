@@ -107,6 +107,30 @@ def server(method, path, token, body=None, ctype="application/json"):
         return r.read()
 
 
+def _in_ring(r, x, y):
+    c = False
+    for i in range(len(r)):
+        (xi, yi), (xj, yj) = r[i], r[i - 1]
+        if (yi > y) != (yj > y) and x < (xj - xi) * (y - yi) / (yj - yi) + xi:
+            c = not c
+    return c
+
+
+def priority_first(queue, polys, center=None):
+    """Дома внутри polys — первыми (ближе к center — раньше, мелкие постройки — в конце района), остальные — в прежнем порядке."""
+    first, rest = [], []
+    for q in queue:
+        x = sum(p[0] for p in q["ring"]) / len(q["ring"])
+        y = sum(p[1] for p in q["ring"]) / len(q["ring"])
+        if any(_in_ring(r, x, y) for r in polys):
+            d = ((x - center[0]) * 0.67) ** 2 + (y - center[1]) ** 2 if center else 0
+            first.append(((q.get("prio", 0) == 2, d), q))   # сараи/киоски района — после его жилых
+        else:
+            rest.append(q)
+    first.sort(key=lambda t: t[0])
+    return [q for _, q in first] + rest
+
+
 def build_private(cid, tiles, region, token, out_dir):
     """Карта с адресами из своей базы: только на сервер. Плюс очередь домов без адреса."""
     open(os.path.join(tiles, "visicom.json"), "wb").write(server("GET", f"/addr/v1/{region}.json", token))
@@ -116,6 +140,14 @@ def build_private(cid, tiles, region, token, out_dir):
                    check=True, env={**os.environ, "QUEUE_OUT": qf})
     # Сначала жилые (prio 0); offset 0 начинает очередь заново. Сервер хранит её частями по 250 домов (одна запись D1 на часть).
     queue = sorted(json.load(open(qf)), key=lambda q: (q.get("prio", 0), q["way"]))
+    # Район, заданный владельцем (server/pins/tools/prioritize.py), — в начало, от его центра наружу.
+    try:
+        pr = json.loads(server("GET", f"/addr/v1/{region}/priority", token))
+    except Exception as e:
+        print(f"  приоритетный район не прочитан: {e}", flush=True)
+        pr = {}
+    if pr.get("polys"):
+        queue = priority_first(queue, pr["polys"], pr.get("center"))
     for i in range(0, len(queue), 2000):
         r = server("PUT", f"/addr/v1/{region}/queue", token, json.dumps({"items": queue[i:i + 2000], "offset": i}).encode())
     if queue:

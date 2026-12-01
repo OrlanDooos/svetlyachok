@@ -68,7 +68,7 @@ const OIDC_ISS = "https://token.actions.githubusercontent.com";
 const OIDC_AUD = "svetlyachok-data";
 const DATA_PATH = /^\/data\/v1\/([a-z0-9-]+\.json)$/;
 const MAPS_PATH = /^\/maps\/v1\/([a-z0-9-]+\.(?:json|bin))$/;
-const ADDR_PATH = /^\/addr\/v1\/([a-z0-9-]+)(\.json|\/queue)$/;
+const ADDR_PATH = /^\/addr\/v1\/([a-z0-9-]+)(\.json|\/queue|\/priority)$/;
 const STALE_SEC = 10 * 60;      // regions.json старше — сборщик не пишет, отдаём 503
 const QCHUNK = 250;             // домов в одной строке очереди адресов
 const CHUNK = 900_000;           // D1: строка не больше ~1 МБ, большие файлы режем на части
@@ -156,6 +156,19 @@ export default {
     if (am) {
       const t = bearer(req);
       if (!((env.ADMIN_KEY && t === env.ADMIN_KEY) || (await verifyGithubOidc(t)))) return json({ error: "forbidden" }, 403);
+      if (am[2] === "/priority") {
+        // Район, который заполнять первым: {polys: [[[lon, lat], …]], center: [lon, lat]} в kv (в git не храним —
+        // это может быть чей-то дом). Сборка карт (build_maps.py) ставит его дома в начало очереди, ближние к center — раньше.
+        const k = "addr_prio_" + am[1];
+        if (req.method === "PUT") {
+          const v = await req.text();
+          try { JSON.parse(v); } catch { return json({ error: "bad json" }, 400); }
+          await env.DB.prepare("INSERT OR REPLACE INTO kv (k, v) VALUES (?1, ?2)").bind(k, v).run();
+          return json({ ok: true });
+        }
+        const row = await env.DB.prepare("SELECT v FROM kv WHERE k=?1").bind(k).first();
+        return new Response(row ? row.v : "{}", { headers: { "content-type": "application/json" } });
+      }
       if (am[2] === "/queue") {
         // {items: [{way, ring, prio}], offset}: очередь (уже без домов с адресом, по prio) кладём частями по QCHUNK домов —
         // одна запись D1 на часть, а не на дом. offset 0 начинает очередь области заново.
