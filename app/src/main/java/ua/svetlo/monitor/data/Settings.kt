@@ -25,6 +25,8 @@ data class Settings(
     val selectedId: String = DefaultAddresses.first().id,
     /** Адреса домов, которые житель указал сам (дом без адреса на карте): ключ дома → «вул. X, 12». */
     val houseAddr: Map<String, String> = emptyMap(),
+    /** «Успею ли?»: свои длительности дел в минутах (id дела → минуты), см. [Chore]. */
+    val choreMinutes: Map<String, Int> = emptyMap(),
 ) {
     val selected: Address get() = addresses.firstOrNull { it.id == selectedId } ?: addresses.first()
 }
@@ -54,6 +56,7 @@ class SettingsStore(private val ctx: Context) {
         val addresses = stringPreferencesKey("addresses")
         val selected = stringPreferencesKey("selected")
         val houseAddr = stringPreferencesKey("house_addr")
+        val chores = stringPreferencesKey("chore_minutes")
         val schema = intPreferencesKey("schema")
         /** Есть с 1.10: первый запуск проходили с обязательным выбором области и очереди. */
         val setup = booleanPreferencesKey("setup_v2")
@@ -87,6 +90,7 @@ class SettingsStore(private val ctx: Context) {
             addresses = addrs,
             selectedId = this[K.selected]?.takeIf { id -> addrs.any { it.id == id } } ?: addrs.first().id,
             houseAddr = this[K.houseAddr]?.split("\u001e")?.mapNotNull { r -> r.split("\u001f").takeIf { it.size == 2 }?.let { it[0] to it[1] } }?.toMap() ?: emptyMap(),
+            choreMinutes = decodeChoreMinutes(this[K.chores]),
         )
     }
 
@@ -105,6 +109,7 @@ class SettingsStore(private val ctx: Context) {
             p[K.addresses] = encode(s.addresses)
             p[K.selected] = s.selectedId
             p[K.houseAddr] = s.houseAddr.entries.joinToString("\u001e") { "${it.key}\u001f${it.value}" }
+            p[K.chores] = encodeChoreMinutes(s.choreMinutes)
             p[K.schema] = SCHEMA
             p[K.setup] = true
         }
