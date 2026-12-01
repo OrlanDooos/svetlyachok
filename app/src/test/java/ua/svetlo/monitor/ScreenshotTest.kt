@@ -2,6 +2,11 @@ package ua.svetlo.monitor
 
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pinch
+import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.geometry.Offset
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Rule
 import org.junit.Test
@@ -127,5 +132,23 @@ class ScreenshotTest(private val device: String, private val qualifiers: String)
     @Test fun cityZaporizhzhiaVisicom() = shot("city_zp_visicom", Routes.city(id = "zaporizhzhia"), on.copy(selectedId = "parents"),
         waitNetMs = if (ua.svetlo.monitor.data.VisicomTiles.enabled) 8000 else 0)
     @Test fun cityZaporizhzhiaDark() = shot("city_zp_dark", Routes.city(id = "zaporizhzhia"), on.copy(selectedId = "parents", theme = ThemeMode.Dark))
+    /** Жесты карты: двойной тап приближает к точке, щипок — вокруг пальцев; на близком масштабе видны номера домов. */
+    @Test fun cityZoomGestures() {
+        if (device != "phone") return
+        RuntimeEnvironment.setQualifiers(qualifiers)
+        val s = on.copy(selectedId = "parents", theme = ThemeMode.Dark)
+        compose.setContent { SvetloContent(repo, s, now, {}, Routes.city(id = "zaporizhzhia")) }
+        compose.mainClock.advanceTimeBy(1500)
+        val map = compose.onNodeWithContentDescription("Мапа будинків міста")
+        val snap = { name: String -> compose.mainClock.advanceTimeBy(1200); compose.onRoot().captureRoboImage("build/outputs/roborazzi/${device}_city_zoom_$name.png") }
+        map.performTouchInput { pinch(center - Offset(150f, 0f), center - Offset(30f, 0f), center + Offset(150f, 0f), center + Offset(30f, 0f)) }
+        snap("1_out")
+        map.performTouchInput { doubleClick(center) }
+        snap("2_double")
+        map.performTouchInput { doubleClick(center) }
+        snap("3_double2")
+        map.performTouchInput { pinch(center + Offset(-100f, 300f), center + Offset(-250f, 300f), center + Offset(-20f, 300f), center + Offset(130f, 300f)) }
+        snap("4_close")
+    }
     @Test fun homeRussian() = shot("home_ru", Routes.Home, on.copy(lang = Lang.Ru))
 }
