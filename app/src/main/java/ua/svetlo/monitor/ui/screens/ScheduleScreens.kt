@@ -181,10 +181,6 @@ fun ScheduleScreen(repo: OutageRepository, s: Settings, now: LocalDateTime, onRe
                 ToggleRow(tr("Нагадувати перед відключенням", "Напоминать перед отключением"), tr("І повідомляти, коли графік змінюється", "И сообщать, когда график меняется"), s.remindMinutes > 0, onRemind)
             }
         }
-        SCard(Modifier.fillMaxWidth(), onClick = onWindows) {
-            SectionHeader(tr("Вікна світла і підготовка", "Окна света и подготовка"), tr("Відкрити", "Открыть"), onWindows)
-            Text(tr("Коли можна випрати, зарядити техніку і приготувати їжу.", "Когда можно постирать, зарядить технику и приготовить еду."), style = Type.small, color = c.ink2)
-        }
     }
     val header: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -208,10 +204,10 @@ fun ScheduleScreen(repo: OutageRepository, s: Settings, now: LocalDateTime, onRe
     if (w.twoPane) {
         Row(Modifier.fillMaxSize().padding(horizontal = w.gutter), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
             Column(Modifier.weight(1.4f).verticalScroll(rememberScrollState()).padding(vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) { header(); weekCard() }
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) { todayList(); remind() }
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) { todayList(); ChoresEntryCard(repo, s, now, onWindows); remind() }
         }
     } else {
-        ScreenColumn { header(); weekCard(); todayList(); remind() }
+        ScreenColumn { header(); weekCard(); todayList(); ChoresEntryCard(repo, s, now, onWindows); remind() }
     }
 }
 
@@ -308,47 +304,3 @@ fun AreaScreen(repo: OutageRepository, s: Settings, onBack: () -> Unit) {
         }
     } else ScreenColumn { head(); chart(); types(); queues() }
 }
-
-@Composable
-fun WindowsScreen(repo: OutageRepository, s: Settings, now: LocalDateTime, onBack: () -> Unit) {
-    val c = Svetlo.colors
-    val windows = repo.powerWindows(s.selected.region, s.selected.queue, now.toLocalDate()).filter { it.end.isAfter(now) }
-    val tasks = remember { mutableStateOf(setOf(1)) }
-    ScreenColumn {
-        BackHeader(tr("Вікна світла", "Окна света"), tr("${s.selected.labelName} · черга ${s.selected.queue}", "${s.selected.labelName} · очередь ${s.selected.queue}"), onBack)
-        SCard(Modifier.fillMaxWidth()) {
-            SectionHeader(tr("Сьогодні світло буде", "Сегодня свет будет"))
-            if (windows.isEmpty()) Text(tr("Сьогодні вікон світла більше немає.", "Сегодня окон света больше нет."), style = Type.body, color = c.ink2)
-            windows.forEach { pw ->
-                val active = !now.isBefore(pw.start)
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(if (active) c.greenSoft else c.surface2).padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Icon(Bolt, null, tint = Status.Green, modifier = Modifier.size(24.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("${pw.start.hm()} – ${pw.end.hm()}", style = Type.bodyBold.copy(fontFamily = ua.svetlo.monitor.ui.theme.Onest), color = c.ink)
-                        Text(if (active) tr("Зараз · залишилося ${formatDuration(between(now, pw.end))}", "Сейчас · осталось ${formatDuration(between(now, pw.end))}") else tr("Через ${formatDuration(between(now, pw.start))}", "Через ${formatDuration(between(now, pw.start))}"), style = Type.small, color = if (active) c.greenInk else c.muted)
-                    }
-                    Text(formatDuration(between(pw.start, pw.end)), style = Type.smallBold, color = c.ink2)
-                }
-            }
-        }
-        SCard(Modifier.fillMaxWidth()) {
-            SectionHeader(tr("Встигнути, поки є світло", "Успеть, пока есть свет"))
-            listOf(tr("Зарядити телефон і павербанк", "Зарядить телефон и павербанк"), tr("Запустити прання", "Запустить стирку"), tr("Набрати воду", "Набрать воду"), tr("Приготувати їжу на вечір", "Приготовить еду на вечер"), tr("Зарядити ліхтарик", "Зарядить фонарик")).forEachIndexed { i, t ->
-                val done = i in tasks.value
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).clickable { tasks.value = if (done) tasks.value - i else tasks.value + i }.padding(vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Box(Modifier.size(24.dp).clip(RoundedCornerShape(7.dp)).background(if (done) c.accent else c.surface).border(2.dp, if (done) c.accent else c.line, RoundedCornerShape(7.dp)), contentAlignment = Alignment.Center) {
-                        if (done) Icon(Icons.Rounded.Check, null, tint = c.onAccent, modifier = Modifier.size(16.dp))
-                    }
-                    Text(t, style = Type.body, color = if (done) c.muted else c.ink)
-                }
-            }
-        }
-    }
-}
-
