@@ -788,14 +788,13 @@ internal fun HouseAddressPicker(idx: ua.svetlo.monitor.data.AddressIndex, curren
     }
     val st = street
     if (st == null) {
-        SearchField(q, { q = it }, tr("Почніть вводити назву вулиці", "Начните вводить название улицы"))
+        SearchField(q, { q = it }, if (idx.places) tr("Населений пункт і вулиця", "Населённый пункт и улица") else tr("Почніть вводити назву вулиці", "Начните вводить название улицы"))
         // «хлібна 47», «вул. Хлібна, 47» — сразу готовые адреса; «хлібна» — улицы.
         val houses = remember(q) { if (q.any { it.isDigit() }) idx.search(q, limit = 6) else emptyList() }
         val found = remember(q) {
-            val k = q.lowercase().replace(Regex("\\d+\\s*[а-яіїєґa-z]?\\b"), " ")
-                .replace(Regex("^\\s*(вул\\.?|вулиця|пров\\.?|провулок|просп\\.?|проспект|бул\\.?|бульвар|пл\\.?|площа|ул\\.?|улица)\\s+"), "")
-                .replace(Regex("[,.]"), " ").trim().replace(Regex("\\s+"), " ")
-            if (k.length < 2) emptyList() else idx.streetNames.filter { it.second.lowercase().contains(k) }.take(6)
+            // Номер дома из запроса убираем; остальные слова ищем в названии улицы по отдельности
+            // («гута карп» → «Гута, Карпатська» в областном списке).
+            idx.findStreets(q.lowercase().replace(Regex("\\d+\\s*[а-яіїєґa-z]?\\b"), " "), limit = if (idx.places) 8 else 6)
         }
         houses.forEach { a ->
             Text(a, style = Type.bodyBold, color = c.ink, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onPick(a) }.padding(horizontal = 4.dp, vertical = 12.dp))
@@ -808,7 +807,13 @@ internal fun HouseAddressPicker(idx: ua.svetlo.monitor.data.AddressIndex, curren
         }
         Text(tr("Вулиці — з переліку обленерго. Якщо вашої немає, будинок не входить у графіки для населення.", "Улицы — из списка облэнерго. Если вашей нет, дом не входит в графики для населения."), style = Type.caption, color = c.muted)
     } else {
-        Text(tr("Оберіть номер будинку", "Выберите номер дома"), style = Type.small, color = c.ink2)
+        idx.wholeStreet(st.first)?.let { qs ->
+            // Улица в списке обленерго без номеров домов — в подочереди вся улица.
+            Box(Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedCornerShape(12.dp)).background(c.surface2).clickable { onPick(st.second) }.padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
+                Text(tr("Уся вулиця · черга ${qs.joinToString(", ")}", "Вся улица · очередь ${qs.joinToString(", ")}"), style = Type.bodyBold, color = c.ink)
+            }
+        }
+        if (idx.houses(st.first).isNotEmpty()) Text(tr("Оберіть номер будинку", "Выберите номер дома"), style = Type.small, color = c.ink2)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
             idx.houses(st.first).forEach { h ->
                 Box(Modifier.heightIn(min = 40.dp).widthIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).background(c.surface2).clickable { onPick("${st.second}, $h") }.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {

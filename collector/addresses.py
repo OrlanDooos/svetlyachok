@@ -2,8 +2,10 @@
 
 Запоріжжяобленерго публикует для города по Google-таблице на каждую подочередь
 (ссылки в t.me/Zaporizhzhyaoblenergo_news и на zoe.com.ua). Строка: улица | дома через «|».
-Пишем v1/addr/{region}.json: {"streets": {ключ: {"n": название, "q": {"1.1": "дом|дом", "1.1,2.2": "дом"}}},
-"aliases": {старое имя: ключ}}. Дом в нескольких подочередях (разные подъезды) — «1.1,2.2».
+Пишем v1/addr/{region}.json: {"streets": {ключ: {"n": название, "q": {"1.1": "дом|дом", "1.1,2.2": "дом"}, "all": "1.1"}},
+"aliases": {старое имя: ключ}}. "all" — улица в списке без номеров домов (в подочереди вся улица).
+Прикарпаттяобленерго публикует PDF по подочередям на всю область: там название улицы — «Село, Вулиця»
+и в файле "places": true. Дом в нескольких подочередях (разные подъезды) — «1.1,2.2».
 Ключ улицы и дома нормализуются так же, как в приложении (AddressIndex.kt).
 """
 import csv, io, json, os, re, datetime as dt
@@ -127,9 +129,178 @@ def zaporizhia_city(log=print):
     return out, {k: v for k, v in aliases.items() if k not in out}
 
 
+# Прикарпаттяобленерго: PDF на каждую подочередь ГПВ (вся область), таблица
+# «Черга | Підчерга | Район | Населений пункт | Вулиця | Будинки». Страница «Графіки погодинних вимкнень».
+IF_PAGE = "https://oe.if.ua/uk/sections/5e9f1c5fdb9c42704449b999"
+IF_SKIP = re.compile(r"гараж|підвал|прим|діл\.|дача|ділянк|кв\.|оп\s|опора|тп\b|^\d+/№")
+
+
+def _get(url, timeout=60):
+    req = urllib.request.Request(url, headers={"User-Agent": "svetlyachok-collector", "Accept-Encoding": "identity"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        body = r.read()
+    if body[:2] == b"\x1f\x8b":  # сайт иногда отдаёт gzip, хотя мы его не просили
+        import gzip
+        body = gzip.decompress(body)
+    return body
+
+
+def if_links():
+    """Ссылки на 12 PDF подочередей со страницы облэнерго: {"1.1": url}."""
+    html = _get(IF_PAGE).decode("utf-8", "replace")
+    links = {}
+    for path, q in re.findall(r'href="(/uploads/question_document/document/[0-9a-f]+/(\d\.\d)\.pdf)"', html):
+        links.setdefault(q, "https://oe.if.ua" + path)
+    if len(links) < 12:
+        raise ValueError(f"на странице только {len(links)} PDF подочередей")
+    return links
+
+
+def if_houses(cell):
+    """«1, 1а, 15 а, 11-Е, 1 А,Б, 23"а"» → номера. Буквы после запятой («1 А,Б») относятся к предыдущему номеру.
+    Гаражи, подвалы, «б/н», участки и «поруч буд.» пропускаем — это не жилые дома с номером."""
+    out, base = [], None
+    for tok in cell.replace("\n", " ").replace("\\", "/").split(","):
+        t = tok.strip().replace('"', "").replace("“", "").replace("”", "")
+        if not t:
+            continue
+        if re.fullmatch(r"[а-яіїєґА-ЯІЇЄҐ]", t) and base:
+            out.append(base + t.lower())
+            continue
+        if not re.match(r"^\d", t) or IF_SKIP.search(t.lower()):
+            base = None
+            continue
+        if re.fullmatch(r"\d+\s*[-–]\s*\d+", t):  # «14-16» — один дом на два номера, не диапазон
+            h = re.sub(r"\s", "", t).replace("–", "-")
+        else:
+            h = norm_house(t)
+        if not re.fullmatch(r"\d+[а-яіїєґ]?(/\d+[а-яіїєґ]?)?(-\d+)?", h):
+            base = None
+            continue
+        out.append(h)
+        m = re.fullmatch(r"(\d+)[а-яіїєґ]", h)
+        base = m.group(1) if m else None
+    return out
+
+
+def if_page_rows(page):
+    """Строки таблицы по порядку символов в PDF: длинное название села, вылезшее в соседнюю колонку, остаётся своим."""
+    out = []
+    for tb in page.find_tables():
+        for row in tb.rows:
+            cells = [c for c in row.cells]
+            if any(c is None for c in cells): continue
+            top, bottom = row.bbox[1], row.bbox[3]
+            chars = [ch for ch in page.chars if top - 1 <= (ch["top"] + ch["bottom"]) / 2 <= bottom + 1
+                     and cells[0][0] - 1 <= ch["x0"] <= cells[-1][2] + 1]
+            # Обычно символ относится к ячейке, в которую попадает его середина. Если в ячейке символы налезают
+            # друг на друга, туда вылез текст соседней ячейки — тогда делим по порядку символов в PDF.
+            def colof(x):
+                return next((i for i, c in enumerate(cells) if c[0] <= x < c[2]), len(cells) - 1)
+            bycol = [[] for _ in cells]
+            for ch in chars:
+                bycol[colof((ch["x0"] + ch["x1"]) / 2)].append(ch)
+            overlap = False
+            for cs in bycol:
+                cs2 = sorted(cs, key=lambda ch: (round(ch["top"]), ch["x0"]))
+                for a, b in zip(cs2, cs2[1:]):
+                    if abs(a["top"] - b["top"]) <= 2 and b["x0"] < a["x1"] - 1 and b["text"].strip() and a["text"].strip():
+                        overlap = True
+            runs, cur, prev = [], None, None
+            if not overlap:
+                for i, cs in enumerate(bycol):
+                    if cs:
+                        runs.append({"col": i, "chars": sorted(cs, key=lambda ch: (round(ch["top"]), ch["x0"]))})
+                chars = []
+            for ch in chars:
+                new = prev is None or abs(ch["top"] - prev["top"]) > 2 or ch["x0"] < prev["x1"] - 1 or ch["x0"] - prev["x1"] > 12
+                if new:
+                    col = colof(ch["x0"] + 0.5)
+                    cur = {"col": col, "chars": []}; runs.append(cur)
+                cur["chars"].append(ch); prev = ch
+            texts = []
+            for i in range(len(cells)):
+                rs = sorted((r for r in runs if r["col"] == i), key=lambda r: (round(r["chars"][0]["top"]), r["chars"][0]["x0"]))
+                s, last = "", None
+                for r in rs:
+                    for ch in r["chars"]:
+                        if last is not None:
+                            if abs(ch["top"] - last["top"]) > 2: s += "\n"
+                            elif ch["x0"] - last["x1"] > 1.2 and not s.endswith(" ") and ch["text"] != " ": s += " "
+                        s += ch["text"]; last = ch
+                texts.append(" ".join(s.split(" ")).strip())
+            out.append(texts)
+    return out
+
+
+def ivano_frankivsk(log=print, old=None):
+    try:
+        import pdfplumber
+    except ImportError:  # в запущенном цикле сборщика пакета может ещё не быть
+        import subprocess, sys
+        subprocess.run([sys.executable, "-m", "pip", "install", "-q", "pdfplumber"], check=True)
+        import pdfplumber
+    links = if_links()
+    sig = "|".join(f"{q}={links[q]}" for q in sorted(links))
+    extra = {"sig": sig, "places": True}  # places: название улицы начинается с населённого пункта
+    if old and old.get("sig") == sig:
+        log("  PDF не изменились")
+        return old["streets"], old.get("aliases", {}), extra
+    rows = []
+    for q in sorted(links):
+        with pdfplumber.open(io.BytesIO(_get(links[q], 120))) as pdf:
+            n = 0
+            for page in pdf.pages:
+                for r in if_page_rows(page):
+                    if len(r) != 6 or r[0] == "Черга":
+                        continue
+                    if f"{r[0]}.{r[1]}" != q:
+                        raise ValueError(f"{q}.pdf: строка другой подочереди {r[:2]}")
+                    rows.append((q, *r[2:]))
+                    n += 1
+        log(f"  {q}: {n} строк")
+    # Скобки в адресе приложение считает старым названием улицы, поэтому «Березівка (… ОТГ)» → «Березівка, … ОТГ».
+    def unbracket(x):
+        return re.sub(r"\s*\(\s*", ", ", x).replace(")", "").strip(" ,")
+    rows = [(q, raion, unbracket(town), unbracket(street), cell) for q, raion, town, street, cell in rows]
+    # Одноимённые сёла в разных районах различаем районом.
+    raions = {}
+    for _, raion, town, _, _ in rows:
+        raions.setdefault(town, set()).add(raion)
+    streets = {}
+    for q, raion, town, street, cell in rows:
+        if not town or not street:
+            continue
+        place = f"{town}, {raion} р-н" if len(raions[town]) > 1 else town
+        title = f"{place}, {street}"
+        key = street_keys(title)[0]
+        s = streets.setdefault(key, {"n": title, "h": {}, "all": set()})
+        hs = if_houses(cell)
+        if not cell.strip():
+            s["all"].add(q)  # улица без номеров — в подочереди вся улица
+        for h in hs:
+            qs = set(s["h"].get(h, "").split(",")) - {""}
+            qs.add(q)
+            s["h"][h] = ",".join(sorted(qs))
+    out = {}
+    for k, s in streets.items():
+        qd = {}
+        for h, qs in s["h"].items():
+            qd.setdefault(qs, []).append(h)
+        if not qd and not s["all"]:
+            continue
+        o = {"n": s["n"], "q": {qs: "|".join(hs) for qs, hs in qd.items()}}
+        if s["all"]:
+            o["all"] = ",".join(sorted(s["all"]))
+        out[k] = o
+    return out, {}, extra
+
+
 ADDR_SOURCES = {
     "zaporizhia": ("Запоріжжяобленерго: переліки адрес за підчергами ГПВ, м. Запоріжжя",
                    "https://t.me/s/Zaporizhzhyaoblenergo_news", zaporizhia_city),
+    "ivano-frankivsk": ("Прикарпаттяобленерго: графіки погодинних вимкнень за підчергами (01.10.2026–01.04.2027)",
+                        IF_PAGE, ivano_frankivsk),
 }
 
 
@@ -139,6 +310,7 @@ def update(out_dir, now, log=print, max_age_hours=24):
     os.makedirs(d, exist_ok=True)
     for rid, (title, src, fn) in ADDR_SOURCES.items():
         path = os.path.join(d, f"{rid}.json")
+        old = None
         if os.path.exists(path):
             try:
                 old = json.load(open(path))
@@ -149,9 +321,14 @@ def update(out_dir, now, log=print, max_age_hours=24):
                 pass
         log(f"→ адреса {rid}")
         try:
-            streets, aliases = fn(log)
-            json.dump({"region": rid, "title": title, "source": src, "generatedAt": now.isoformat(timespec="seconds"),
-                       "streets": streets, "aliases": aliases}, open(path, "w"), ensure_ascii=False, separators=(",", ":"))
+            # Источник с PDF сравнивает ссылки со старым файлом и не разбирает их заново, если ничего не поменялось.
+            res = fn(log, old) if fn.__code__.co_argcount > 1 else fn(log)
+            streets, aliases = res[0], res[1]
+            body = {"region": rid, "title": title, "source": src, "generatedAt": now.isoformat(timespec="seconds"),
+                    "streets": streets, "aliases": aliases}
+            if len(res) > 2:
+                body.update(res[2])
+            json.dump(body, open(path, "w"), ensure_ascii=False, separators=(",", ":"))
             log(f"  ok: улиц {len(streets)}, домов {sum(len(v.split('|')) for s in streets.values() for v in s['q'].values())}")
         except Exception as e:
             log(f"  ошибка адресов {rid}: {e}")
