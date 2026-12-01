@@ -25,6 +25,7 @@ import ua.svetlo.monitor.MainActivity
 import ua.svetlo.monitor.R
 import ua.svetlo.monitor.SvetloApp
 import ua.svetlo.monitor.data.DataSource
+import ua.svetlo.monitor.data.Feedback
 import ua.svetlo.monitor.data.I18n
 import ua.svetlo.monitor.data.OutageRepository
 import ua.svetlo.monitor.data.RegionMode
@@ -40,6 +41,9 @@ object Notifications {
     const val CHANGES = "changes"
     const val EMERGENCY = "emergency"
     const val UPDATES = "updates"
+    const val FEEDBACK = "feedback"
+    /** Extra интента: какой экран открыть по нажатию на уведомление (маршрут навигации). */
+    const val OPEN = "open"
 
     fun createChannels(ctx: Context) {
         if (Build.VERSION.SDK_INT < 26) return
@@ -48,15 +52,18 @@ object Notifications {
         nm.createNotificationChannel(NotificationChannel(CHANGES, "Зміни графіка", NotificationManager.IMPORTANCE_DEFAULT))
         nm.createNotificationChannel(NotificationChannel(EMERGENCY, "Аварійні відключення", NotificationManager.IMPORTANCE_HIGH))
         nm.createNotificationChannel(NotificationChannel(UPDATES, "Оновлення застосунку", NotificationManager.IMPORTANCE_DEFAULT))
+        nm.createNotificationChannel(NotificationChannel(FEEDBACK, "Відповіді на відгуки", NotificationManager.IMPORTANCE_DEFAULT))
     }
 
     fun allowed(ctx: Context): Boolean =
         NotificationManagerCompat.from(ctx).areNotificationsEnabled() &&
             (Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
 
-    fun show(ctx: Context, id: Int, channel: String, title: String, text: String, silent: Boolean = false) {
+    fun show(ctx: Context, id: Int, channel: String, title: String, text: String, silent: Boolean = false, route: String? = null) {
         if (!allowed(ctx)) return
-        val open = PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP), PendingIntent.FLAG_IMMUTABLE)
+        val intent = Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        if (route != null) intent.putExtra(OPEN, route)
+        val open = PendingIntent.getActivity(ctx, if (route != null) 1 else 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = NotificationCompat.Builder(ctx, channel)
             .setSmallIcon(R.drawable.ic_stat_bolt)
             .setContentTitle(title).setContentText(text)
@@ -155,6 +162,16 @@ class RefreshWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
         val s = app.settings.flow.first()
         I18n.lang = s.lang
         if (!s.onboarded) return Result.success()
+        // Ответы автора на отзывы: отдельно от графиков, ошибка здесь не мешает остальному.
+        runCatching {
+            val fresh = Feedback.checkReplies(applicationContext)
+            if (fresh.isNotEmpty()) {
+                val (item, reply) = fresh.last()
+                Notifications.show(applicationContext, 300, Notifications.FEEDBACK,
+                    if (fresh.size > 1) tr("Автор відповів на ваші відгуки (${fresh.size})", "Автор ответил на ваши отзывы (${fresh.size})") else tr("Автор відповів на ваш відгук", "Автор ответил на ваш отзыв"),
+                    reply.text.take(300) + "\n\n" + tr("На: «${item.text.take(60)}»", "На: «${item.text.take(60)}»"), route = "feedback")
+            }
+        }
         val repo = app.repository
         val now = LocalDateTime.now(DataSource.Kyiv)
         val dates = listOf(now.toLocalDate(), now.toLocalDate().plusDays(1))

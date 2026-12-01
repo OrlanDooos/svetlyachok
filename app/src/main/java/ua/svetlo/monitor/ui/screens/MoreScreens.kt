@@ -52,6 +52,7 @@ import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -157,6 +158,8 @@ fun ago(t: OffsetDateTime?): String {
 fun MoreScreen(s: Settings, nav: (String) -> Unit, update: ((Settings) -> Settings) -> Unit) {
     val c = Svetlo.colors
     val w = LocalWindow.current
+    val ctx = LocalContext.current
+    val feedbackBadge = remember { ua.svetlo.monitor.data.Feedback.unseen(ctx) }.let { n -> if (n > 0) tr("нова відповідь", "новый ответ") else "" }
     val tools: @Composable () -> Unit = {
         SCard(Modifier.fillMaxWidth(), radius = 22.dp, padding = PaddingValues(horizontal = 16.dp, vertical = 2.dp)) {
             val rows = listOf(
@@ -164,7 +167,7 @@ fun MoreScreen(s: Settings, nav: (String) -> Unit, update: ((Settings) -> Settin
                 Triple(tr("Встигну?", "Успею?"), tr("прання, бойлер…", "стирка, бойлер…"), Routes.Windows) to (Bolt to (Status.Yellow to c.yellowSoft)),
                 Triple(tr("Області і джерела даних", "Области и источники данных"), "", Routes.Sources) to (Icons.Rounded.Public to (c.accent to c.accentSoft)),
                 Triple(tr("Віджет", "Виджет"), "", Routes.Widgets) to (Icons.Rounded.Widgets to (Status.Blue to Color(0x223B82F6))),
-                Triple(tr("Написати відгук", "Написать отзыв"), "", Routes.Feedback) to (Icons.Rounded.Feedback to (Status.Orange to Color(0x22F97316))),
+                Triple(tr("Написати відгук", "Написать отзыв"), feedbackBadge, Routes.feedback()) to (Icons.Rounded.Feedback to (Status.Orange to Color(0x22F97316))),
             )
             rows.forEachIndexed { i, (r, ic) ->
                 NavRow(r.first, r.second.ifEmpty { null }, divider = i < rows.lastIndex, leading = { IconTile(ic.first, ic.second.first, ic.second.second, 32.dp) }) { nav(r.third) }
@@ -336,9 +339,11 @@ fun AddressEditor(repo: OutageRepository, initial: Address?, compact: Boolean = 
 }
 
 @Composable
-fun InputField(value: String, onChange: (String) -> Unit, placeholder: String) {
+fun InputField(value: String, onChange: (String) -> Unit, placeholder: String, onScreen: Boolean = false) {
     val c = Svetlo.colors
-    Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(14.dp)).background(c.surface2).padding(horizontal = 14.dp), contentAlignment = Alignment.CenterStart) {
+    // onScreen — поле прямо на фоне экрана, а не в карточке: белое с рамкой, иначе его не видно.
+    Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(14.dp)).background(if (onScreen) c.surface else c.surface2)
+        .then(if (onScreen) Modifier.border(1.dp, c.line, RoundedCornerShape(14.dp)) else Modifier).padding(horizontal = 14.dp), contentAlignment = Alignment.CenterStart) {
         if (value.isEmpty()) Text(placeholder, style = Type.body, color = c.muted)
         BasicTextField(value, onChange, singleLine = true, textStyle = Type.body.copy(color = c.ink), cursorBrush = SolidColor(c.accent), modifier = Modifier.fillMaxWidth())
     }
@@ -442,48 +447,139 @@ fun WidgetsScreen(repo: OutageRepository, s: Settings, now: LocalDateTime, onBac
     }
 }
 
-/** «Написати відгук»: текст уходит автору приложения (в его Telegram через наш сервер). */
+/**
+ * «Написати відгук»: тема, текст і (за згодою) що застосунок показував для адреси. Автор відповідає в Telegram,
+ * відповідь з'являється тут у «Мої відгуки» і приходить сповіщенням. На відповідь можна відповісти.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun FeedbackScreen(s: Settings, onBack: () -> Unit) {
+fun FeedbackScreen(repo: OutageRepository, s: Settings, now: LocalDateTime, kind: String? = null, onBack: () -> Unit) {
     val c = Svetlo.colors
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var text by remember { mutableStateOf("") }
+    val fb = ua.svetlo.monitor.data.Feedback
+    val draft = remember { fb.draft(ctx) }
+    var topic by remember { mutableStateOf(if (kind != null) ua.svetlo.monitor.data.Feedback.Kind.of(kind) else draft.second) }
+    var text by remember { mutableStateOf(draft.first) }
     var contact by remember { mutableStateOf("") }
+    var attach by remember { mutableStateOf(topic.attachByDefault) }
+    var replyTo by remember { mutableStateOf<ua.svetlo.monitor.data.Feedback.Item?>(null) }
     var sending by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<ua.svetlo.monitor.data.Feedback.Result?>(null) }
+    var items by remember { mutableStateOf(fb.cached(ctx)) }
+    var loading by remember { mutableStateOf(true) }
+    val seenBefore = remember { items.sumOf { it.replies.size } - fb.unseen(ctx) }
+    val context = remember(s.selected, now.hour) { runCatching { fb.context(repo, s.selected, now) }.getOrDefault(emptyMap()) }
+    suspend fun reload() {
+        fb.mine(ctx)?.let { items = it; fb.markSeen(ctx, it) }
+        loading = false
+    }
+    LaunchedEffect(Unit) { fb.markSeen(ctx, items); reload() }
+
+    // Есть непрочитанные ответы (пришли по уведомлению) — показываем разговоры над формой.
+    val freshFirst = remember { fb.unseen(ctx) > 0 }
+    val myList: @Composable () -> Unit = {
+        if (items.isNotEmpty() || loading) {
+                Text(tr("Мої відгуки", "Мои отзывы"), style = Type.h2, color = c.ink, modifier = Modifier.padding(top = 10.dp))
+                if (items.isEmpty()) Text(tr("Завантажуємо…", "Загружаем…"), style = Type.small, color = c.muted)
+                // Сначала разговоры: свой отзыв, ответы автора, свои ответы на них.
+                val roots = items.filter { it.parent == null || items.none { p -> p.id == it.parent } }
+                var counted = 0
+                roots.forEach { root ->
+                    val thread = listOf(root) + items.filter { it.parent == root.id }.sortedBy { it.id }
+                    SCard(Modifier.fillMaxWidth(), padding = PaddingValues(16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(root.kind.title, style = Type.smallBold, color = c.ink2, modifier = Modifier.weight(1f))
+                            Text(fb.date(root.created), style = Type.caption, color = c.muted)
+                        }
+                        thread.forEach { m ->
+                            if (m !== root) Text(tr("Ви · ", "Вы · ") + fb.date(m.created), style = Type.caption, color = c.muted)
+                            Text(m.text, style = Type.body, color = c.ink, maxLines = 6)
+                            m.replies.forEach { r ->
+                                val fresh = counted++ >= seenBefore
+                                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.accentSoft).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text(tr("Відповідь автора", "Ответ автора"), style = Type.smallBold, color = c.accent)
+                                        if (fresh) { Dot(c.accent, 7.dp); Text(tr("нова", "новый"), style = Type.smallBold, color = c.accent) }
+                                    }
+                                    Text(r.text, style = Type.body, color = c.ink)
+                                    Text(fb.date(r.at), style = Type.caption, color = c.muted)
+                                }
+                            }
+                        }
+                        if (thread.any { it.replies.isNotEmpty() }) {
+                            Text(tr("Відповісти", "Ответить"), style = Type.smallBold, color = c.accent,
+                                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { replyTo = root; result = null }.padding(vertical = 6.dp, horizontal = 2.dp))
+                        } else Text(tr("Чекає на відповідь", "Ждёт ответа"), style = Type.caption, color = c.muted)
+                    }
+                }
+            }
+    }
     ScreenColumn {
-        BackHeader(tr("Написати відгук", "Написать отзыв"), tr("Автор прочитає кожен", "Автор прочитает каждый"), onBack)
+        BackHeader(tr("Написати відгук", "Написать отзыв"), tr("Автор читає кожен і відповідає тут", "Автор читает каждый и отвечает здесь"), onBack)
+        if (freshFirst) myList()
         if (result == ua.svetlo.monitor.data.Feedback.Result.Ok) {
             SCard(Modifier.fillMaxWidth(), color = c.greenSoft) {
                 Text(tr("Дякуємо! Відгук надіслано.", "Спасибо! Отзыв отправлен."), style = Type.bodyBold, color = c.greenInk)
-                Text(tr("Якщо ви залишили контакт, вам можуть відповісти.", "Если вы оставили контакт, вам могут ответить."), style = Type.small, color = c.greenInk)
+                Text(tr("Відповідь з'явиться нижче, у «Мої відгуки», і прийде сповіщенням.", "Ответ появится ниже, в «Мои отзывы», и придёт уведомлением."), style = Type.small, color = c.greenInk)
             }
-            PrimaryButton(tr("Готово", "Готово"), onBack, Modifier.fillMaxWidth())
-            return@ScreenColumn
-        }
-        Text(tr("Помилка в графіку, не та черга, ідея чи побажання — напишіть, що завгодно.",
-            "Ошибка в графике, не та очередь, идея или пожелание — пишите что угодно."), style = Type.small, color = c.ink2)
-        Box(Modifier.fillMaxWidth().heightIn(min = 150.dp).clip(RoundedCornerShape(14.dp)).background(c.surface2).padding(14.dp)) {
-            if (text.isEmpty()) Text(tr("Ваш відгук", "Ваш отзыв"), style = Type.body, color = c.muted)
-            BasicTextField(text, { text = it.take(ua.svetlo.monitor.data.Feedback.MAX) }, textStyle = Type.body.copy(color = c.ink), cursorBrush = SolidColor(c.accent), modifier = Modifier.fillMaxWidth().heightIn(min = 122.dp))
-        }
-        InputField(contact, { contact = it.take(100) }, tr("Telegram або email для відповіді (необов'язково)", "Telegram или email для ответа (необязательно)"))
-        when (result) {
-            ua.svetlo.monitor.data.Feedback.Result.TooMany -> Text(tr("Забагато відгуків за добу. Спробуйте завтра.", "Слишком много отзывов за сутки. Попробуйте завтра."), style = Type.small, color = c.redInk)
-            ua.svetlo.monitor.data.Feedback.Result.Failed -> Text(tr("Не вдалося надіслати. Перевірте інтернет і спробуйте ще раз.", "Не удалось отправить. Проверьте интернет и попробуйте ещё раз."), style = Type.small, color = c.redInk)
-            else -> {}
-        }
-        val ready = text.trim().length >= 3 && !sending
-        PrimaryButton(if (sending) tr("Надсилаємо…", "Отправляем…") else tr("Надіслати", "Отправить"), {
-            if (!ready) return@PrimaryButton
-            sending = true
-            scope.launch {
-                result = ua.svetlo.monitor.data.Feedback.send(ctx, text, contact, s.selected.region)
-                sending = false
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PrimaryButton(tr("Написати ще", "Написать ещё"), { result = null; replyTo = null }, Modifier.weight(1f), outlined = true)
+                PrimaryButton(tr("Готово", "Готово"), onBack, Modifier.weight(1f))
             }
-        }, Modifier.fillMaxWidth(), bg = if (ready) c.accent else c.surface2, fg = if (ready) c.onAccent else c.muted)
-        Text(tr("Разом з текстом надсилаємо версію застосунку, область вибраної адреси і модель телефона. Більше нічого.",
-            "Вместе с текстом отправляем версию приложения, область выбранного адреса и модель телефона. Больше ничего."), style = Type.caption.copy(fontWeight = FontWeight.Medium), color = c.muted)
+        } else {
+            val reTo = replyTo
+            if (reTo != null) {
+                SCard(Modifier.fillMaxWidth(), color = c.accentSoft, padding = PaddingValues(14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(tr("Відповідь на ваш відгук", "Ответ на ваш отзыв"), style = Type.smallBold, color = c.accent, modifier = Modifier.weight(1f))
+                        Icon(Icons.Rounded.Close, tr("Скасувати", "Отменить"), tint = c.accent, modifier = Modifier.size(32.dp).clip(CircleShape).clickable { replyTo = null }.padding(6.dp))
+                    }
+                    Text("«${reTo.text.take(120)}»", style = Type.small, color = c.ink2, maxLines = 2)
+                }
+            } else {
+                Text(tr("Про що відгук?", "О чём отзыв?"), style = Type.bodyBold, color = c.ink)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ua.svetlo.monitor.data.Feedback.Kind.entries.forEach { k ->
+                        val on = k == topic
+                        Pill(k.title, bg = if (on) c.inverse else c.surface, fg = if (on) c.onInverse else c.ink, border = if (on) null else c.line,
+                            onClick = { if (topic != k) { topic = k; attach = k.attachByDefault; fb.saveDraft(ctx, text, k) } })
+                    }
+                }
+            }
+            Box(Modifier.fillMaxWidth().heightIn(min = 150.dp).clip(RoundedCornerShape(14.dp)).background(c.surface).border(1.dp, c.line, RoundedCornerShape(14.dp)).padding(14.dp)) {
+                if (text.isEmpty()) Text(if (reTo != null) tr("Ваша відповідь", "Ваш ответ") else topic.hint, style = Type.body, color = c.muted)
+                BasicTextField(text, { text = it.take(fb.MAX); fb.saveDraft(ctx, text, topic) }, textStyle = Type.body.copy(color = c.ink), cursorBrush = SolidColor(c.accent), modifier = Modifier.fillMaxWidth().heightIn(min = 122.dp))
+            }
+            if (reTo == null && context.isNotEmpty()) {
+                SCard(Modifier.fillMaxWidth(), color = c.surface, padding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)) {
+                    ToggleRow(tr("Додати адресу і що показує застосунок", "Добавить адрес и что показывает приложение"),
+                        tr("Так автор швидше знайде помилку", "Так автор быстрее найдёт ошибку"), attach, { attach = it })
+                    if (attach) Text(fb.contextLines(context).joinToString("\n"), style = Type.caption.copy(fontWeight = FontWeight.Medium), color = c.ink2, modifier = Modifier.padding(bottom = 10.dp))
+                }
+            }
+            if (reTo == null) InputField(contact, { contact = it.take(100) }, tr("Telegram або email (необов'язково)", "Telegram или email (необязательно)"), onScreen = true)
+            when (result) {
+                ua.svetlo.monitor.data.Feedback.Result.TooMany -> Text(tr("Забагато відгуків за добу. Спробуйте завтра.", "Слишком много отзывов за сутки. Попробуйте завтра."), style = Type.small, color = c.redInk)
+                ua.svetlo.monitor.data.Feedback.Result.Failed -> Text(tr("Не вдалося надіслати. Текст збережено — перевірте інтернет і спробуйте ще раз.", "Не удалось отправить. Текст сохранён — проверьте интернет и попробуйте ещё раз."), style = Type.small, color = c.redInk)
+                else -> {}
+            }
+            val ready = text.trim().length >= 3 && !sending
+            PrimaryButton(if (sending) tr("Надсилаємо…", "Отправляем…") else tr("Надіслати", "Отправить"), {
+                if (!ready) return@PrimaryButton
+                sending = true
+                scope.launch {
+                    val r = fb.send(ctx, text, if (reTo != null) "" else contact, s.selected.region, topic,
+                        context.takeIf { attach && reTo == null }, reTo?.id)
+                    if (r == ua.svetlo.monitor.data.Feedback.Result.Ok) { text = ""; contact = ""; fb.saveDraft(ctx, "", ua.svetlo.monitor.data.Feedback.Kind.Other); reload() }
+                    result = r
+                    sending = false
+                }
+            }, Modifier.fillMaxWidth(), bg = if (ready) c.accent else c.divider, fg = if (ready) c.onAccent else c.muted)
+            Text(tr("Разом з текстом надсилаємо тему, версію застосунку, область і модель телефона, а з галочкою — ще адресу, чергу і графік, який ви бачите. Більше нічого.",
+                "Вместе с текстом отправляем тему, версию приложения, область и модель телефона, а с галочкой — ещё адрес, очередь и график, который вы видите. Больше ничего."), style = Type.caption.copy(fontWeight = FontWeight.Medium), color = c.muted)
+        }
+
+        if (!freshFirst) myList()
     }
 }
