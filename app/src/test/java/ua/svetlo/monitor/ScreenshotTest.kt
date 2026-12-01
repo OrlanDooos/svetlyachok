@@ -77,7 +77,7 @@ class ScreenshotTest(private val device: String, private val qualifiers: String)
         if (fontScale != null) RuntimeEnvironment.setFontScale(fontScale)
         compose.setContent { SvetloContent(repo, s, at, {}, route) }
         compose.mainClock.advanceTimeBy(1500)
-        // Тайлы Visicom грузятся по сети в фоне: ждём реальное время (только если в сборке есть ключ).
+        // Если экрану нужна сеть, ждём реальное время.
         var waited = 0L
         while (waited < waitNetMs) { Thread.sleep(500); compose.mainClock.advanceTimeBy(500); waited += 500 }
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/${device}_$name.png")
@@ -118,8 +118,6 @@ class ScreenshotTest(private val device: String, private val qualifiers: String)
     @Test fun sources() = shot("sources", Routes.Sources)
     @Test fun notif() = shot("notif", Routes.Notif)
     @Test fun cityZaporizhzhia() = shot("city_zp", Routes.city(id = "zaporizhzhia"), on.copy(selectedId = "parents"))
-    @Test fun cityZaporizhzhiaVisicom() = shot("city_zp_visicom", Routes.city(id = "zaporizhzhia"), on.copy(selectedId = "parents"),
-        waitNetMs = if (ua.svetlo.monitor.data.VisicomTiles.enabled) 8000 else 0)
     @Test fun cityZaporizhzhiaDark() = shot("city_zp_dark", Routes.city(id = "zaporizhzhia"), on.copy(selectedId = "parents", theme = ThemeMode.Dark))
     /** Жесты карты: двойной тап приближает к точке, щипок — вокруг пальцев; на близком масштабе видны номера домов. */
     @Test fun cityZoomGestures() {
