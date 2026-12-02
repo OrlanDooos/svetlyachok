@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -85,8 +86,10 @@ import java.time.LocalDateTime
 @Composable
 fun ScreenColumn(maxWidth: androidx.compose.ui.unit.Dp = 720.dp, content: @Composable ColumnScope.() -> Unit) {
     val w = LocalWindow.current
+    // imePadding: окно edge-to-edge не сжимается под клавиатуру, поэтому без отступа поля ввода внизу экрана
+    // («Підпис», «Вулиця і будинок» в «Мої адреси») оказывались под клавиатурой.
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+        Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState())
             .padding(start = w.gutter + 4.dp, end = w.gutter + 4.dp, top = 16.dp, bottom = if (w.useRail) 24.dp else BottomBarSpace + 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
