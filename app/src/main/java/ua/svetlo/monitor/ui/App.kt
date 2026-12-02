@@ -85,6 +85,7 @@ import ua.svetlo.monitor.ui.screens.OnboardingScreen
 import ua.svetlo.monitor.ui.screens.ScheduleScreen
 import ua.svetlo.monitor.ui.screens.WidgetsScreen
 import ua.svetlo.monitor.ui.screens.WindowsScreen
+import ua.svetlo.monitor.ui.screens.shortStreet
 import ua.svetlo.monitor.ui.screens.DetailScheduleScreen
 import ua.svetlo.monitor.ui.theme.Svetlo
 import ua.svetlo.monitor.ui.theme.SvetloTheme
@@ -262,6 +263,8 @@ private fun NavItem(t: Tab, selected: Boolean, modifier: Modifier = Modifier, on
 
 @Composable
 private fun AppNavHost(repo: OutageRepository, s: Settings, now: LocalDateTime, update: ((Settings) -> Settings) -> Unit, nav: NavHostController, start: String, onRefresh: () -> Unit) {
+    // Новый адрес, начатый с карты («Це мій дім» у дома без известной очереди).
+    var addressDraft by remember { mutableStateOf<ua.svetlo.monitor.data.Address?>(null) }
     val enter = { _: AnimatedContentTransitionScope<*> -> fadeIn(tween(260)) + scaleIn(tween(260, easing = FastOutSlowInEasing), initialScale = 0.98f) }
     NavHost(
         nav, startDestination = start,
@@ -292,14 +295,27 @@ private fun AppNavHost(repo: OutageRepository, s: Settings, now: LocalDateTime, 
             CityMapScreen(repo, s, now, cityId = e.arguments?.getString("id"),
                 onBack = { nav.popBackStack() }, onArea = { nav.navigate(Routes.Area) },
                 onMyHome = { street, city, queue ->
-                    // Очередь из списков облэнерго, если дом в них есть; иначе просим проверить её в адресах.
-                    update { st ->
-                        val cur = st.selected
-                        val q = queue ?: if (cur.region == city.region) cur.queue else "1.1"
-                        val home = cur.copy(street = street, city = city.cityUk, region = city.region, queue = q)
-                        st.copy(addresses = st.addresses.map { if (it.id == cur.id) home else it })
+                    if (queue == null) {
+                        // Очередь дома неизвестна: открываем новый адрес с этим домом, очередь человек выберет сам.
+                        addressDraft = ua.svetlo.monitor.data.Address("", "", street, city.cityUk, city.region, "")
+                        nav.navigate(Routes.Addresses)
+                    } else {
+                        // Дом уже есть среди адресов — обновляем его очередь; адрес этой области без дома — дописываем дом;
+                        // иначе добавляем новый адрес. Чужие адреса («Батьки», «Робота») не трогаем.
+                        update { st ->
+                            val same = st.addresses.firstOrNull { it.region == city.region && it.street.equals(street, ignoreCase = true) }
+                                ?: st.selected.takeIf { it.region == city.region && it.street.isBlank() }
+                            if (same != null) {
+                                val home = same.copy(street = street, city = city.cityUk, queue = queue)
+                                st.copy(addresses = st.addresses.map { if (it.id == same.id) home else it }, selectedId = same.id)
+                            } else {
+                                val label = if (st.addresses.none { it.label == "Дім" || it.label == "Дом" }) "Дім" else street.shortStreet()
+                                val home = ua.svetlo.monitor.data.Address("a" + System.currentTimeMillis(), label, street, city.cityUk, city.region, queue)
+                                st.copy(addresses = st.addresses + home, selectedId = home.id)
+                            }
+                        }
+                        nav.goTab(Routes.Home)
                     }
-                    if (queue != null) nav.goTab(Routes.Home) else nav.navigate(Routes.Addresses)
                 },
                 onSetAddress = { key, addr -> update { st -> st.copy(houseAddr = if (addr == null) st.houseAddr - key else st.houseAddr + (key to addr)) } })
         }
@@ -311,7 +327,10 @@ private fun AppNavHost(repo: OutageRepository, s: Settings, now: LocalDateTime, 
                 onRemind = { on -> update { it.copy(remindMinutes = if (on) 15 else 0) } })
         }
         composable(Routes.More) { MoreScreen(s, nav = { nav.navigate(it) }, update = update) }
-        composable(Routes.Addresses) { AddressesScreen(repo, s, now, onBack = { nav.popBackStack() }, update = update) }
+        composable(Routes.Addresses) {
+            AddressesScreen(repo, s, now, onBack = { nav.popBackStack() }, update = update, draft = addressDraft)
+            LaunchedEffect(Unit) { addressDraft = null }
+        }
         composable(Routes.Notif) { NotifScreen(s, onBack = { nav.popBackStack() }, update = update) }
         composable(Routes.Sources) { SourcesScreen(repo, onBack = { nav.popBackStack() }) }
         composable(Routes.Feedback) { e -> FeedbackScreen(repo, s, now, kind = e.arguments?.getString("kind"), onBack = { nav.popBackStack() }) }

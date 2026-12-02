@@ -263,7 +263,7 @@ private fun PageNotifications(addr: Address) {
     val c = Svetlo.colors
     val items = listOf(
         Triple(tr("Через 15 хвилин відключення", "Через 15 минут отключение"), "16:00–20:00 · ${addr.labelName}", Status.Yellow),
-        Triple(tr("Світло повернулося", "Свет вернулся"), tr("Раніше за графік на 25 хвилин", "Раньше графика на 25 минут"), Status.Green),
+        Triple(tr("Світло мають увімкнути", "Свет должны включить"), tr("За графіком о 20:00 · ${addr.labelName}", "По графику в 20:00 · ${addr.labelName}"), Status.Green),
         Triple(tr("Графік змінився", "График изменился"), tr("Завтра на 2 години більше", "Завтра на 2 часа больше"), c.accent),
     )
     Column(Modifier.fillMaxWidth().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
