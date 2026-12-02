@@ -226,6 +226,7 @@ private fun QueueTimeline(slots: List<Slot>, known: Boolean, picked: Boolean, he
         drawRoundRect(onBg, size = Size(visible, size.height), cornerRadius = r)
         val cell = size.width / 48f
         // Окна одного состояния подряд.
+        val labels = mutableListOf<() -> Unit>()
         var i = 0
         while (i < 48) {
             val st = slots.getOrElse(i) { Slot.On }
@@ -238,7 +239,9 @@ private fun QueueTimeline(slots: List<Slot>, known: Boolean, picked: Boolean, he
                     val col = if (st == Slot.Maybe) offColor.copy(alpha = 0.45f) else off
                     drawRoundRect(col, Offset(x0, 0f), Size(w, size.height), r)
                 }
-                if (picked && grow >= 1f) drawDuration(measurer, halfHours(j - i), label, x0, x1 - x0, if (st == Slot.On) Color.White else offInk)
+                // Подписи рисуем поверх штриховки, после всех окон, и только если они не налезают на края окна.
+                val n = j - i; val lx = x0; val lw = x1 - x0; val col = if (st == Slot.On) Color.White else offInk
+                if (picked && grow >= 1f) labels += { drawDuration(measurer, halfHours(n), label, lx, lw, col) }
             }
             i = j
         }
@@ -247,16 +250,17 @@ private fun QueueTimeline(slots: List<Slot>, known: Boolean, picked: Boolean, he
             val x0 = k * cell
             if (x0 < visible) drawEarlyHatch(Offset(x0 + cell * 0.08f, 0f), Size(minOf(cell * 0.92f, visible - x0), size.height), CornerRadius(0f), alpha = if (picked) 1f else 0.85f)
         }
+        labels.forEach { it() }
     }
 }
 
 private fun DrawScope.drawDuration(m: androidx.compose.ui.text.TextMeasurer, text: String, style: androidx.compose.ui.text.TextStyle, x: Float, w: Float, color: Color) {
     val layout = m.measure(text, style.copy(color = color))
     val tw = layout.size.width
-    val shown = if (tw + 8.dp.toPx() <= w) layout else {
-        // Не влезает «5 год» — пробуем просто число.
+    val shown = if (tw + 12.dp.toPx() <= w) layout else {
+        // Не влезает «5 год» — пробуем просто число, но с запасом, иначе цифра прилипает к краю окна.
         val short = m.measure(text.substringBefore(' '), style.copy(color = color))
-        if (short.size.width + 6.dp.toPx() <= w) short else return
+        if (short.size.width + 14.dp.toPx() <= w) short else return
     }
     drawText(shown, topLeft = Offset(x + (w - shown.size.width) / 2f, (size.height - shown.size.height) / 2f))
 }
@@ -277,6 +281,7 @@ private fun WindowsCard(queue: String, mine: Boolean, slots: List<Slot>, date: j
         }
         val start = date.atStartOfDay()
         val runs = mutableListOf<Triple<IntRange, Slot, Boolean>>()
+        val labels = mutableListOf<() -> Unit>()
         var i = 0
         while (i < 48) {
             val st = slots.getOrElse(i) { Slot.On }

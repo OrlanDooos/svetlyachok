@@ -23,6 +23,16 @@ class MainActivity : ComponentActivity() {
         setContent { SvetloRoot(vm) }
     }
 
+    override fun onStart() {
+        super.onStart()
+        vm.setForeground(true)
+    }
+
+    override fun onStop() {
+        vm.setForeground(false)
+        super.onStop()
+    }
+
     override fun onResume() {
         super.onResume()
         // Вернулись из настроек «Разрешить установку» — продолжаем обновление; заодно проверяем новую версию.

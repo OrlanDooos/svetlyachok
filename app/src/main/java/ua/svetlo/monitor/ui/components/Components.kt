@@ -139,6 +139,8 @@ fun Pill(
     icon: ImageVector? = null,
     style: TextStyle = Type.smallBold,
     onClick: (() -> Unit)? = null,
+    /** В одну строку: при нехватке места текст уменьшается, а не переносится. */
+    singleLine: Boolean = false,
 ) {
     Row(
         modifier
@@ -153,7 +155,7 @@ fun Pill(
     ) {
         if (dot != null) Dot(dot, blink = blink)
         if (icon != null) Icon(icon, null, tint = fg, modifier = Modifier.size(16.dp))
-        Text(text, style = style, color = fg, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (singleLine) ShrinkText(text, style, fg) else Text(text, style = style, color = fg, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -204,11 +206,29 @@ fun EarlyLegendItem(offColor: Color = Status.Yellow) {
     }
 }
 
-fun slotColor(s: Slot, forecast: Boolean = false): Color = when {
+fun slotColor(s: Slot, forecast: Boolean = false, offColor: Color = Status.Yellow): Color = when {
     forecast && s != Slot.On -> Status.Forecast
-    s == Slot.Off -> Status.Yellow
-    s == Slot.Maybe -> Status.Maybe
+    s == Slot.Off -> offColor
+    s == Slot.Maybe -> maybeColorFor(offColor)
     else -> Status.Green
+}
+
+/** Цвет отключения по режиму области: стабилизационные — жёлтый, аварийные — красный, блэкаут — чёрный. */
+@Composable
+fun offColorFor(mode: ua.svetlo.monitor.data.RegionMode?): Color = when (mode) {
+    ua.svetlo.monitor.data.RegionMode.Emergency -> Status.Red
+    ua.svetlo.monitor.data.RegionMode.Blackout -> if (Svetlo.colors.dark) Color(0xFF55555C) else Status.Black
+    else -> Status.Yellow
+}
+
+/** «Можливо» — бледный вариант цвета отключения. */
+fun maybeColorFor(offColor: Color): Color = if (offColor == Status.Yellow) Status.Maybe else offColor.copy(alpha = 0.45f)
+
+/** Легенда полосы графика: «світло є · відключення · можливо» в цветах режима области. */
+@Composable
+fun ScheduleLegend(offColor: Color = Status.Yellow, early: Boolean = false) {
+    LegendItem(Status.Green, tr("Світло є", "Свет есть")); LegendItem(offColor, tr("Відключення", "Отключение")); LegendItem(maybeColorFor(offColor), tr("Можливо", "Возможно"))
+    if (early) EarlyLegendItem(offColor)
 }
 
 /**
@@ -223,6 +243,7 @@ fun DayBar(
     nowFraction: Float? = null,
     forecast: Boolean = false,
     override: Color? = null,
+    offColor: Color = Status.Yellow,
     gap: Dp = 2.dp,
     radius: Dp = 4.dp,
 ) {
@@ -246,8 +267,8 @@ fun DayBar(
             if (appear <= 0f) continue
             val ch = h * (0.6f + 0.4f * appear)
             val y = top + (h - ch) / 2f
-            val ca = override ?: slotColor(a, forecast)
-            val cb = override ?: slotColor(b, forecast)
+            val ca = override ?: slotColor(a, forecast, offColor)
+            val cb = override ?: slotColor(b, forecast, offColor)
             if (ca == cb) {
                 drawRoundRect(ca.copy(alpha = appear), Offset(x, y), Size(cell, ch), CornerRadius(radius.toPx()))
             } else {
@@ -385,13 +406,22 @@ fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, mod
             val bg by animateColorAsState(if (on) c.surface else Color.Transparent, label = "seg")
             Box(
                 Modifier.weight(1f).heightIn(min = 36.dp).clip(RoundedCornerShape(11.dp)).background(bg)
-                    .clickable { onSelect(i) }.padding(horizontal = 10.dp, vertical = 6.dp),
+                    .clickable { onSelect(i) }.padding(horizontal = 4.dp, vertical = 6.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(o, style = if (on) Type.smallBold.copy(fontSize = Type.body.fontSize * 0.93f) else Type.small.copy(fontSize = Type.body.fontSize * 0.93f), color = if (on) c.ink else c.ink2, maxLines = 1)
+                ShrinkText(o, style = if (on) Type.smallBold.copy(fontSize = Type.body.fontSize * 0.93f) else Type.small.copy(fontSize = Type.body.fontSize * 0.93f), color = if (on) c.ink else c.ink2)
             }
         }
     }
+}
+
+/** Однострочный текст, который уменьшается (до 70%), если не влезает по ширине, вместо обрезки. */
+@Composable
+fun ShrinkText(text: String, style: TextStyle, color: Color, modifier: Modifier = Modifier) {
+    var scale by remember(text, style) { mutableStateOf(1f) }
+    Text(text, style = style.copy(fontSize = style.fontSize * scale), color = color, maxLines = 1, softWrap = false,
+        overflow = TextOverflow.Clip, modifier = modifier,
+        onTextLayout = { r -> if (r.didOverflowWidth && scale > 0.7f) scale = (scale - 0.08f).coerceAtLeast(0.7f) })
 }
 
 @Composable

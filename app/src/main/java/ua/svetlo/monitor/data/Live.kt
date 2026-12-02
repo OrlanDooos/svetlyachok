@@ -92,14 +92,22 @@ class ScheduleStore(private val dir: File) {
         try {
             dir.mkdirs()
             val idx = download("regions.json")
-            val old = summaries().associateBy { it.id }
             File(dir, "regions.json").writeText(idx)
             val fresh = parseSummaries(idx)
             for (r in fresh) {
-                val need = r.id in regionIds || !File(dir, "${r.id}.json").exists()
-                if (need && r.ok && (old[r.id]?.hash != r.hash || !File(dir, "${r.id}.json").exists())) {
-                    runCatching { File(dir, "${r.id}.json").writeText(download("${r.id}.json")) }
-                        .onSuccess { if (old[r.id] != null && old[r.id]?.hash != r.hash) changed += r.id }
+                val file = File(dir, "${r.id}.json")
+                val need = r.id in regionIds || !file.exists()
+                // Сравниваем с хешем файла, который реально лежит на диске, а не со списком областей:
+                // если файл области не скачался (обрыв сети), в следующий раз качаем его снова.
+                val have = fileHash(r.id)
+                if (need && r.ok && (have != r.hash || !file.exists())) {
+                    runCatching {
+                        val body = download("${r.id}.json")
+                        val h = parseRegion(body).hash ?: r.hash
+                        val tmp = File(dir, "${r.id}.json.tmp"); tmp.writeText(body); tmp.renameTo(file)
+                        File(dir, "${r.id}.hash").writeText(h ?: "")
+                        h
+                    }.onSuccess { h -> if (have != null && have != h) changed += r.id }
                 }
             }
             synchronized(this@ScheduleStore) { summaries = fresh; regions.clear() }
@@ -167,6 +175,14 @@ class ScheduleStore(private val dir: File) {
         false
     }
 
+    /** Хеш графика области, который сейчас лежит на диске (null — файла нет). */
+    private fun fileHash(id: String): String? {
+        if (!File(dir, "$id.json").exists()) return null
+        val f = File(dir, "$id.hash")
+        if (f.exists()) return f.readText().ifEmpty { null }
+        return runCatching { readRegion(id)?.hash }.getOrNull()?.also { runCatching { f.writeText(it) } }
+    }
+
     private fun fetch(url: String, readTimeout: Int): ByteArray {
         val c = URL(url + "?t=" + System.currentTimeMillis() / 3600000).openConnection() as HttpURLConnection
         c.connectTimeout = 15000; c.readTimeout = readTimeout
@@ -180,6 +196,7 @@ class ScheduleStore(private val dir: File) {
     /** Для тестов: положить данные в кэш. */
     fun put(name: String, json: String) {
         File(dir, name).apply { parentFile?.mkdirs() }.writeText(json)
+        File(dir, name.removeSuffix(".json") + ".hash").delete()
         synchronized(this) { summaries = null; regions.clear(); addr.clear() }
         _version.value = _version.value + 1
     }
@@ -291,22 +308,33 @@ class LiveRepository(val store: ScheduleStore) : OutageRepository {
         if (!today.known) {
             return NowState(OutageType.NoData, null, null, null, null, null, false, data?.attention, updated, data?.operator ?: sum?.operator)
         }
-        val tomorrow = schedule(region, queue, at.toLocalDate().plusDays(1)).let { if (it.known && !it.forecast) it.slots else List(48) { Slot.On } }
-        val all = today.slots + tomorrow
+        // Завтрашний день добавляем, только если его график уже опубликован. Иначе не выдумываем «свет есть» после полуночи.
+        val tomorrowDay = schedule(region, queue, at.toLocalDate().plusDays(1))
+        val tomorrowKnown = tomorrowDay.known && !tomorrowDay.forecast
+        val all = today.slots + if (tomorrowKnown) tomorrowDay.slots else emptyList()
         val cur = slotAt(at)
         val off = all[cur] == Slot.Off
+        val maybeNow = all[cur] == Slot.Maybe
+        // Следующая смена. Свет есть: ближайшее отключение или «можливо» (если сейчас уже «можливо» — ближайшее отключение).
+        // Света нет: конец отключения по графику.
         var j = cur
-        while (j < all.size && (all[j] == Slot.Off) == off) j++
+        if (off) { while (j < all.size && all[j] == Slot.Off) j++ }
+        else if (maybeNow) { while (j < all.size && all[j] != Slot.Off) j++ }
+        else { while (j < all.size && all[j] == Slot.On) j++ }
         val next = if (j < all.size) slotStart(at.toLocalDate(), j) else null
+        // Окно отключения: текущее или ближайшее; «можливо» входит в окно.
         var s = cur
-        if (!off) { while (s < all.size && all[s] != Slot.Off) s++ } else { while (s > 0 && all[s - 1] == Slot.Off) s-- }
+        if (off) { while (s > 0 && all[s - 1] == Slot.Off) s-- } else { s = j }
         var e = s
-        while (e < all.size && all[e] == Slot.Off) e++
+        if (off) { while (e < all.size && all[e] == Slot.Off) e++ } else { while (e < all.size && all[e] != Slot.On) e++ }
         val window = if (s < all.size) slotStart(at.toLocalDate(), s) to slotStart(at.toLocalDate(), e) else null
+        val windowMaybe = window != null && !off && (s until e).none { all[it] == Slot.Off }
         val type = if (emergency) OutageType.Emergency else if (window == null && !off) OutageType.None else OutageType.Stabilization
-        return NowState(type, lightOn = !off, nextChange = if (window == null && !off) null else next,
+        return NowState(type, lightOn = !off, nextChange = next,
             since = if (off) slotStart(at.toLocalDate(), s) else null, nextWindow = window, factReports = null,
-            schedulesSuspended = emergency, attention = data?.attention, updatedAt = updated, operator = data?.operator ?: sum?.operator)
+            schedulesSuspended = emergency, attention = data?.attention, updatedAt = updated, operator = data?.operator ?: sum?.operator,
+            nextMaybe = !off && next != null && all[j] == Slot.Maybe, maybeNow = maybeNow, windowMaybe = windowMaybe,
+            tomorrowKnown = tomorrowKnown)
     }
 
     override fun queueOffNow(region: String, queue: String, at: LocalDateTime): OutageType {
@@ -350,7 +378,7 @@ class LiveRepository(val store: ScheduleStore) : OutageRepository {
         return AreaStats(
             title = r.name, city = r.operator, type = r.mode.type,
             avgMinutes = days.sumOf { it.first } / days.size, days = days, dayLabels = dates.map { it.dayOfWeek.ruShort() },
-            queueOff = queues.associateWith { queueOffNow(region, it, at) != OutageType.None },
+            queueOff = queues.associateWith { queueOffNow(region, it, at) },
             myMinutes = mine,
         )
     }
