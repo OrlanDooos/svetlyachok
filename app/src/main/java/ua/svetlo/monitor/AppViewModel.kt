@@ -80,9 +80,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private var lastRefresh = 0L
 
-    /** Проверка новой версии приложения при каждом открытии (не чаще раза в 10 минут). */
+    /** Проверка новой версии приложения при каждом открытии (не чаще раза в 2 минуты: раньше после свежего релиза приходилось ждать до 10 минут). */
     fun checkUpdate() {
-        viewModelScope.launch { runCatching { ua.svetlo.monitor.data.AppUpdate.check(getApplication(), 10 * 60_000L) } }
+        viewModelScope.launch { runCatching { ua.svetlo.monitor.data.AppUpdate.check(getApplication(), 2 * 60_000L) } }
+        // Анонимный счётчик «открывали сегодня» (раз в сутки), см. Stats.
+        viewModelScope.launch {
+            runCatching {
+                val s = store.flow.first()
+                if (s.onboarded) ua.svetlo.monitor.data.Stats.ping(getApplication(), s.selected.region, fg = true)
+            }
+        }
     }
 
     /** Проверка новых графиков (с уведомлениями об изменениях, как в фоне). Не чаще раза в 30 секунд. */

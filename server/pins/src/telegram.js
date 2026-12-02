@@ -14,6 +14,8 @@
 // POST /tg-setup         — сразу поставить webhook (иначе это сделает cron).
 // cron каждые 10 мин      — ставит webhook, следит за issues сторожа и свежестью данных в D1.
 
+import { collect as statsCollect, snapshot as statsSnapshot, statsText } from "./stats.js";
+
 const REPO = "OrlanDooos/svetlyachok";
 const DAY = 86400;
 const STALE_MIN = 60;                 // данные в D1 старше — сборщик стоит (сторож в GitHub тоже может стоять)
@@ -177,6 +179,16 @@ async function statusText(env) {
     `\nОткрытых тревог: ${Object.keys(open).length}`;
 }
 
+/** /stats: анонимный подсчёт пользователей (stats.js); заодно обновляет итог сегодняшнего дня. */
+async function usersText(env) {
+  const s = await statsCollect(env);
+  await statsSnapshot(env, s);
+  const row = await env.DB.prepare("SELECT body FROM files WHERE path='regions.json'").first();
+  const names = {};
+  try { for (const r of JSON.parse(row.body).regions || []) names[r.id] = r.name; } catch { /* без названий */ }
+  return statsText(s, names, esc);
+}
+
 async function webhook(req, env, json) {
   const hook = await hookId(env.TG_BOT_TOKEN);
   if (req.headers.get("x-telegram-bot-api-secret-token") !== hook) return json({ error: "forbidden" }, 403);
@@ -190,7 +202,8 @@ async function webhook(req, env, json) {
     if (await ownerReply(env, m, reply)) { /* ответ на отзыв */ }
     else if (text === "/status") await reply(await statusText(env));
     else if (text === "/feedback") await reply(await unanswered(env));
-    else await reply("Я присылаю сюда отзывы, новые APK и тревоги сторожа.\n/status — состояние сборщика\n/feedback — отзывы без ответа\nЧтобы ответить пользователю, ответьте (reply) на сообщение с его отзывом.\nЭтот бот не пересылает сообщения в Claude.");
+    else if (text === "/stats") await reply(await usersText(env));
+    else await reply("Я присылаю сюда отзывы, новые APK и тревоги сторожа.\n/status — состояние сборщика\n/stats — сколько пользователей\n/feedback — отзывы без ответа\nЧтобы ответить пользователю, ответьте (reply) на сообщение с его отзывом.\nЭтот бот не пересылает сообщения в Claude.");
   } else if (!owner && env.TG_CLAIM && text === `/start ${env.TG_CLAIM}`) {
     await kvSet(env, "owner", chat);
     await reply("✅ Готово. Теперь сюда будут приходить отзывы из «Світлячка», новые APK и тревоги сторожа.\n/status — состояние сборщика.");

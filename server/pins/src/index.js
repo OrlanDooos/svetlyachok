@@ -7,11 +7,13 @@
 //      в них адреса © Візіком, их разрешено хранить только для работы приложения, без передачи третьим лицам.
 // GET/PUT /addr/v1/<область>.json — своя база адресов домов {osm way id: адрес} (только OIDC или ADMIN_KEY).
 // PUT /addr/v1/<область>/queue {items: [{way, ring, prio}]} — дома без адреса; cron спрашивает их у Visicom (visicom.js).
+// POST /ping — анонимный счётчик пользователей (stats.js); GET /admin/stats — сводка (ADMIN_KEY).
 // POST /feedback, /tg/*, /admin/*, cron — личный Telegram-бот владельца, см. telegram.js.
 // Наружу отдаём только адрес и усреднённую точку: id установок и хеши IP не публикуются.
 
 import { route as botRoute, scheduled as botScheduled } from "./telegram.js";
 import { fill as visicomFill } from "./visicom.js";
+import { ping as statsPing, scheduled as statsScheduled, collect as statsCollect } from "./stats.js";
 
 const REGIONS = new Set(["zaporizhia"]);
 const MIN_CONFIRM = 2;          // столько разных установок должны отметить одно место
@@ -221,6 +223,11 @@ export default {
         .bind(p.install, p.region, p.address.trim(), p.lon, p.lat, ip, String(p.app || "").slice(0, 20), now).run();
       return json({ ok: true });
     }
+    if (req.method === "POST" && url.pathname === "/ping") return statsPing(req, env, json);
+    if (req.method === "GET" && url.pathname === "/admin/stats") {
+      if (!env.ADMIN_KEY || bearer(req) !== env.ADMIN_KEY) return json({ error: "forbidden" }, 403);
+      return json(await statsCollect(env), 200, true);
+    }
     if (req.method === "GET" && url.pathname === "/confirmed") {
       const region = url.searchParams.get("region");
       if (!REGIONS.has(region)) return json({ error: "bad region" }, 400);
@@ -233,6 +240,7 @@ export default {
   },
   async scheduled(event, env, ctx) {
     if (event.cron === "*/10 * * * *") ctx.waitUntil(botScheduled(env, env.PUBLIC_URL || "https://svetlyachok-pins.svetlyachok.workers.dev"));
+    if (event.cron === "*/10 * * * *") ctx.waitUntil(statsScheduled(env).catch(e => console.log("stats error", String(e))));
     if (event.cron === "* * * * *") ctx.waitUntil(visicomFill(env).then(r => r.done ? console.log("visicom", JSON.stringify(r)) : null, e => console.log("visicom error", String(e))));
   },
 };

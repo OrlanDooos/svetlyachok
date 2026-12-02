@@ -245,6 +245,7 @@ class RefreshWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
                     reply.text.take(300) + "\n\n" + tr("На: «${item.text.take(60)}»", "На: «${item.text.take(60)}»"), route = "feedback")
             }
         }
+        runCatching { ua.svetlo.monitor.data.Stats.ping(applicationContext, s.selected.region, fg = false) }
         if (!Sync.run(applicationContext)) return Result.retry()
         notifyUpdate(s)
         return Result.success()
