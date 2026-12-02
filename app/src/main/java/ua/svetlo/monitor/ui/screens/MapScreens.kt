@@ -153,11 +153,19 @@ fun MapUkraineScreen(repo: OutageRepository, s: Settings, onCity: (String) -> Un
     var selected by remember { mutableStateOf<String?>(s.selected.region.takeIf { r -> r in MapAssets.CityRegions } ?: "kyiv-city") }
     var query by remember { mutableStateOf("") }
     var showAll by remember { mutableStateOf(false) }
+    var noCity by remember { mutableStateOf(false) }
     val w = LocalWindow.current
 
     val search: @Composable () -> Unit = {
         SearchField(query, { query = it }, tr("Місто, область або адреса", "Город, область или адрес"))
-        Segmented(listOf(tr("Україна", "Украина"), tr("Моє місто", "Мой город")), 0, { if (it == 1) onCity(MapAssets.cityIdFor(s.selected.region)) }, Modifier.fillMaxWidth())
+        Segmented(listOf(tr("Україна", "Украина"), tr("Моє місто", "Мой город")), 0, {
+            if (it == 1) MapAssets.CityRegions[s.selected.region]?.let(onCity) ?: run { noCity = true }
+        }, Modifier.fillMaxWidth())
+        if (noCity) SCard(Modifier.fillMaxWidth()) {
+            // Раньше открывался Печерськ Києва для любой области.
+            Text(tr("Мапа будинків поки є лише для Запоріжжя і Печерського району Києва. Для вашого міста додамо згодом.",
+                "Карта домов пока есть только для Запорожья и Печерского района Киева. Для вашего города добавим позже."), style = Type.small, color = Svetlo.colors.ink2)
+        }
     }
     val mapCard: @Composable () -> Unit = {
         SCard(padding = PaddingValues(10.dp)) {
@@ -533,7 +541,14 @@ fun CityMapScreen(
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         FloatingSquare(Icons.AutoMirrored.Rounded.ArrowBack, tr("Назад до мапи України", "Назад к карте Украины"), onBack)
-                        SearchField(query, { query = it }, tr("Вулиця і будинок · ${city.city}", "Улица и дом · ${city.city}"), Modifier.weight(1f), elevated = true)
+                        SearchField(query, { query = it }, tr("Вулиця і будинок", "Улица и дом"), Modifier.weight(1f), elevated = true)
+                    }
+                    if (addrIdx == null && query.isEmpty()) {
+                        // Нет списков облэнерго «дом → очередь» (Київ): дома серые не по ошибке — объясняем.
+                        Text(tr("Місто ${city.city}: переліків будинків за чергами поки немає, кольором позначені лише ваші адреси.",
+                            "Город ${city.city}: списков домов по очередям пока нет, цветом отмечены только ваши адреса."),
+                            style = Type.caption, color = c.ink2,
+                            modifier = Modifier.shadow(6.dp, RoundedCornerShape(14.dp)).clip(RoundedCornerShape(14.dp)).background(c.surface).padding(horizontal = 12.dp, vertical = 8.dp))
                     }
                     AnimatedVisibility(suggestions.isNotEmpty()) {
                         Column(Modifier.fillMaxWidth().shadow(10.dp, RoundedCornerShape(16.dp)).clip(RoundedCornerShape(16.dp)).background(c.surface)) {
@@ -561,8 +576,7 @@ fun CityMapScreen(
                     }
                 }
                 if (w.twoPane) MapLegend(Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 32.dp), repo.summary(city.region)?.mode)
-                Text(if (ua.svetlo.monitor.BuildConfig.OWN_DATA) tr("© учасники OpenStreetMap", "© участники OpenStreetMap")
-                    else tr("© учасники OpenStreetMap · адреси © Візіком", "© участники OpenStreetMap · адреса © Визиком"), style = Type.tiny, color = c.muted,
+                Text(tr("© учасники OpenStreetMap", "© участники OpenStreetMap"), style = Type.tiny, color = c.muted,
                     modifier = Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = if (!w.twoPane && picked != null) 8.dp else if (w.useRail) 12.dp else BottomBarSpace + 4.dp))
             }
             if (w.twoPane) {
@@ -658,7 +672,8 @@ private fun BuildingPanel(
     Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(address ?: if (lookingUp) tr("Шукаємо адресу…", "Ищем адрес…") else tr("Адреса невідома", "Адрес неизвестен"), style = Type.h2, color = c.ink)
-            if (fromVisicom && !ua.svetlo.monitor.BuildConfig.OWN_DATA) Text(Visicom.Attribution, style = Type.caption, color = c.muted, modifier = Modifier.clickable {
+            // Подпись Visicom на карте пока убрана (Роман решит, где её показывать); в «Ще» она осталась.
+            if (false && fromVisicom) Text(Visicom.Attribution, style = Type.caption, color = c.muted, modifier = Modifier.clickable {
                 runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(Visicom.Site)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
             })
             Text(
@@ -819,7 +834,7 @@ private fun MapLegend(modifier: Modifier = Modifier, mode: ua.svetlo.monitor.dat
             Text(if (blackout) tr("Блекаут: графіки не діють", "Блэкаут: графики не действуют") else tr("Аварійні: графік може не діяти", "Аварийные: график может не действовать"),
                 style = Type.caption.copy(fontWeight = FontWeight.Bold), color = c.redInk, maxLines = 1)
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             if (!blackout) LegendItem(Status.Green, tr("світло є", "свет есть"))
             LegendItem(if (emergency) Status.Red else if (blackout) Status.Black else Status.Yellow, tr("немає", "нет"))
             if (!blackout) LegendItem(Status.Maybe, tr("частково", "частично"))

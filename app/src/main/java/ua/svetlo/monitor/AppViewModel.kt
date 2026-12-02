@@ -17,6 +17,8 @@ import ua.svetlo.monitor.data.ScheduleStore
 import ua.svetlo.monitor.notify.Notifications
 import ua.svetlo.monitor.notify.Reminders
 import ua.svetlo.monitor.notify.RefreshWorker
+import ua.svetlo.monitor.notify.Sync
+import ua.svetlo.monitor.notify.Widget
 import ua.svetlo.monitor.data.OutageRepository
 import ua.svetlo.monitor.data.Settings
 import ua.svetlo.monitor.data.SettingsStore
@@ -45,22 +47,30 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Экран из уведомления (Notifications.OPEN), его откроет навигация. */
     val openRoute = MutableStateFlow<String?>(null)
 
-    private val _now = MutableStateFlow(LocalDateTime.now())
+    private val _now = MutableStateFlow(LocalDateTime.now(DataSource.Kyiv))
     val now: StateFlow<LocalDateTime> = _now.asStateFlow()
 
     // Объявлено до init: init сразу вызывает refresh().
     private val _refreshing = MutableStateFlow(false)
     val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
 
-    init {
-        viewModelScope.launch {
-            while (true) {
-                _now.value = LocalDateTime.now(DataSource.Kyiv)
-                delay(15_000)
+    private var loops: kotlinx.coroutines.Job? = null
+
+    /**
+     * Часы и проверка графиков работают, только пока приложение на экране. Свёрнутое приложение раньше продолжало
+     * качать графики каждую минуту: тратило батарею и трафик.
+     */
+    fun setForeground(on: Boolean) {
+        loops?.cancel(); loops = null
+        if (!on) return
+        loops = viewModelScope.launch {
+            launch {
+                while (true) {
+                    _now.value = LocalDateTime.now(DataSource.Kyiv)
+                    delay(15_000)
+                }
             }
-        }
-        // Пока приложение открыто, проверяем графики каждую минуту (сборщик тоже работает раз в минуту).
-        viewModelScope.launch {
+            // Пока приложение открыто, проверяем графики каждую минуту (сборщик тоже работает раз в минуту).
             while (true) {
                 refresh()
                 delay(60_000)
@@ -70,12 +80,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private var lastRefresh = 0L
 
-    /** Проверка новой версии приложения (сама не чаще раза в 3 часа). */
+    /** Проверка новой версии приложения при каждом открытии (не чаще раза в 10 минут). */
     fun checkUpdate() {
-        viewModelScope.launch { runCatching { ua.svetlo.monitor.data.AppUpdate.check(getApplication()) } }
+        viewModelScope.launch { runCatching { ua.svetlo.monitor.data.AppUpdate.check(getApplication(), 10 * 60_000L) } }
     }
 
-    /** Проверка новых графиков. Не чаще раза в 30 секунд. */
+    /** Проверка новых графиков (с уведомлениями об изменениях, как в фоне). Не чаще раза в 30 секунд. */
     fun refresh() {
         if (_refreshing.value) return
         val t = System.currentTimeMillis()
@@ -83,11 +93,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         lastRefresh = t
         viewModelScope.launch {
             _refreshing.value = true
-            val s = store.flow.first()
-            svetlo.schedules.refresh(s.addresses.map { it.region }.toSet())
-            Reminders.reschedule(getApplication(), repo, s)
-            _now.value = LocalDateTime.now(DataSource.Kyiv)
-            _refreshing.value = false
+            try {
+                runCatching { Sync.run(getApplication()) }
+                _now.value = LocalDateTime.now(DataSource.Kyiv)
+            } finally { _refreshing.value = false }
         }
     }
 
@@ -98,8 +107,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val after = store.flow.first()
             // Новая область — сразу скачиваем её график; изменились адреса или напоминания — перепланируем.
             if (after.addresses.map { it.region }.toSet() != before.addresses.map { it.region }.toSet()) refresh()
-            else if (after.addresses != before.addresses || after.remindMinutes != before.remindMinutes || after.notifyPowerBack != before.notifyPowerBack || after.quietNight != before.quietNight)
+            else if (after.addresses != before.addresses || after.selectedId != before.selectedId || after.remindMinutes != before.remindMinutes || after.notifyPowerBack != before.notifyPowerBack || after.quietNight != before.quietNight)
                 Reminders.reschedule(getApplication(), repo, after)
+            // Виджет показывает выбранный адрес — перерисовываем сразу, а не при следующей фоновой проверке.
+            if (after.selected != before.selected || after.lang != before.lang) Widget.updateAll(getApplication())
         }
     }
 }

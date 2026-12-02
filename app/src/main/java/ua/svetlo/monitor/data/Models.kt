@@ -93,6 +93,14 @@ data class NowState(
     val regionOnly: Boolean = false,
     /** График не от облэнерго (фан-канал, агрегатор) — показываем пометку. */
     val sourceNote: String? = null,
+    /** Ближайшая смена — только «можливе відключення» (а не відключення за графіком). */
+    val nextMaybe: Boolean = false,
+    /** Сейчас слот «можливо»: свет есть, но могут выключить. */
+    val maybeNow: Boolean = false,
+    /** Ближайшее окно состоит только из «можливо». */
+    val windowMaybe: Boolean = false,
+    /** График на завтра опубликован. false и nextChange == null — когда сменится, пока неизвестно. */
+    val tomorrowKnown: Boolean = true,
 )
 
 data class RegionStatus(
@@ -111,7 +119,8 @@ data class AreaStats(
     /** 7 дней: минуты стабилизационных, аварийных, блэкаута. */
     val days: List<Triple<Int, Int, Int>>,
     val dayLabels: List<String>,
-    val queueOff: Map<String, Boolean>,
+    /** Что сейчас у каждой очереди: None — свет есть, NoData — графика нет. */
+    val queueOff: Map<String, OutageType>,
     /** Минуты без света по моей очереди в те же дни. */
     val myMinutes: List<Int> = emptyList(),
 )

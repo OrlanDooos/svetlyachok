@@ -40,6 +40,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.ElectricBolt
@@ -53,6 +54,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -221,10 +223,12 @@ fun stateLook(st: ua.svetlo.monitor.data.NowState): Pair<Color, String> = when {
 }
 
 @Composable
-fun AddressesScreen(repo: OutageRepository, s: Settings, now: LocalDateTime, onBack: () -> Unit, update: ((Settings) -> Settings) -> Unit) {
+fun AddressesScreen(repo: OutageRepository, s: Settings, now: LocalDateTime, onBack: () -> Unit, update: ((Settings) -> Settings) -> Unit, draft: Address? = null) {
     val c = Svetlo.colors
     var editing by remember { mutableStateOf<Address?>(null) }
-    var adding by remember { mutableStateOf(false) }
+    // draft — дом с карты без известной очереди: сразу открываем новый адрес с ним.
+    val newDraft = remember { draft }
+    var adding by remember { mutableStateOf(newDraft != null) }
     ScreenColumn {
         BackHeader(tr("Мої адреси", "Мои адреса"), tr("Світло у вас і в близьких", "Свет у вас и у близких"), onBack)
         s.addresses.forEach { a ->
@@ -252,7 +256,7 @@ fun AddressesScreen(repo: OutageRepository, s: Settings, now: LocalDateTime, onB
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     Row(Modifier.clip(RoundedCornerShape(10.dp)).clickable { editing = a }.padding(4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Icon(Icons.Rounded.Check, null, tint = c.muted, modifier = Modifier.size(16.dp)); Text(tr("Змінити", "Изменить"), style = Type.caption, color = c.muted)
+                        Icon(Icons.Rounded.Edit, null, tint = c.muted, modifier = Modifier.size(16.dp)); Text(tr("Змінити", "Изменить"), style = Type.caption, color = c.muted)
                     }
                     if (s.addresses.size > 1) {
                         Row(Modifier.clip(RoundedCornerShape(10.dp)).clickable { update { st2 -> st2.copy(addresses = st2.addresses.filter { it.id != a.id }, selectedId = if (st2.selectedId == a.id) st2.addresses.first { it.id != a.id }.id else st2.selectedId) } }.padding(4.dp),
@@ -264,8 +268,9 @@ fun AddressesScreen(repo: OutageRepository, s: Settings, now: LocalDateTime, onB
             }
         }
         if (adding) {
-            AddressEditor(repo, null, onCancel = { adding = false }) { addr ->
-                update { it.copy(addresses = it.addresses + addr.copy(id = "a" + System.currentTimeMillis())) }
+            AddressEditor(repo, newDraft, onCancel = { adding = false }) { addr ->
+                val na = addr.copy(id = "a" + System.currentTimeMillis())
+                update { it.copy(addresses = it.addresses + na, selectedId = if (newDraft != null) na.id else it.selectedId) }
                 adding = false
             }
         } else {
@@ -284,10 +289,17 @@ fun AddressEditor(repo: OutageRepository, initial: Address?, compact: Boolean = 
     val c = Svetlo.colors
     val ctx = LocalContext.current
     var region by remember { mutableStateOf(initial?.region) }
-    var queue by remember { mutableStateOf(initial?.queue) }
+    var queue by remember { mutableStateOf(initial?.queue?.ifEmpty { null }) }
     var label by remember { mutableStateOf(initial?.label ?: "") }
     var street by remember { mutableStateOf(initial?.street ?: "") }
+    var city by remember { mutableStateOf(initial?.city?.takeIf { it.isNotBlank() }) }
     var showAll by remember { mutableStateOf(false) }
+    // Поиск дома в списках облэнерго (как при первом запуске): очередь подставляется сама.
+    var picking by remember { mutableStateOf(false) }
+    var houseQueues by remember { mutableStateOf<List<String>?>(null) }
+    val ver by repo.version.collectAsState()
+    region?.let { r -> LaunchedEffect(r) { repo.refreshAddresses(r) } }
+    val idx = remember(ver, region) { region?.let { repo.addresses(it) } }
     val regions = repo.regions().filter { it.id != "crimea" && it.id != "luhansk" }
     SCard(Modifier.fillMaxWidth(), radius = 22.dp) {
         Text(tr("1. Область", "1. Область"), style = Type.section, color = c.ink)
@@ -298,7 +310,7 @@ fun AddressEditor(repo: OutageRepository, initial: Address?, compact: Boolean = 
                 val on = r.id == region
                 Pill(r.name.replace(tr(" область", " область"), ""), bg = if (on) c.inverse else c.surface, fg = if (on) c.onInverse else if (r.hasData) c.ink else c.muted,
                     border = if (on) null else c.line, dot = if (r.hasData) null else Status.NoData,
-                    onClick = { if (region != r.id) { region = r.id; queue = null } })
+                    onClick = { if (region != r.id) { region = r.id; queue = null; city = null; houseQueues = null; picking = false } })
             }
             if (!showAll && shown.size < regions.size) Pill(tr("Інші області…", "Другие области…"), fg = c.accent, border = c.line, onClick = { showAll = true })
         }
@@ -308,9 +320,26 @@ fun AddressEditor(repo: OutageRepository, initial: Address?, compact: Boolean = 
                     "Для этой области мы ещё не собираем графики. Можно сохранить адрес — как только источник заработает, график появится сам."), style = Type.small, color = c.ink2)
             }
             Box(Modifier.height(6.dp))
+            if (idx != null) {
+                if (picking) {
+                    HouseAddressPicker(idx, street.ifBlank { null }, onCancel = { picking = false }) { a ->
+                        picking = false
+                        street = a
+                        city = idx.placeOf(a) ?: LiveRepository.RegionCity[rid]
+                        val qs = idx.queuesFor(a)
+                        houseQueues = qs
+                        queue = qs?.singleOrNull() ?: queue?.takeIf { qs == null || it in qs }
+                    }
+                } else {
+                    Text(if (houseQueues != null) tr("Будинок: $street", "Дом: $street") else tr("Знайти свій будинок у переліку обленерго →", "Найти свой дом в списке облэнерго →"),
+                        style = Type.smallBold, color = c.accent,
+                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { picking = true }.padding(vertical = 6.dp))
+                }
+            }
             Text(tr("2. Ваша черга", "2. Ваша очередь"), style = Type.section, color = c.ink)
+            if ((houseQueues?.size ?: 0) > 1) Text(tr("Будинок є в переліках кількох черг (різні під'їзди або лінії). Оберіть свою.", "Дом есть в списках нескольких очередей (разные подъезды или линии). Выберите свою."), style = Type.small, color = c.ink2)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                repo.queues(rid).forEach { q ->
+                (houseQueues ?: repo.queues(rid)).forEach { q ->
                     val on = q == queue
                     Box(Modifier.widthIn(min = 56.dp).heightIn(min = 44.dp).clip(RoundedCornerShape(12.dp)).background(if (on) c.accent else c.surface2).clickable { queue = q }, contentAlignment = Alignment.Center) {
                         Text(q, style = Type.bodyBold, color = if (on) c.onAccent else c.ink, modifier = Modifier.padding(horizontal = 10.dp))
@@ -325,7 +354,7 @@ fun AddressEditor(repo: OutageRepository, initial: Address?, compact: Boolean = 
                 Box(Modifier.height(6.dp))
                 Text(tr("3. Підпис і адреса (необов'язково)", "3. Подпись и адрес (необязательно)"), style = Type.section, color = c.ink)
                 InputField(label, { label = it }, tr("Наприклад: Дім, Мама, Офіс", "Например: Дом, Мама, Офис"))
-                InputField(street, { street = it }, tr("Вулиця і будинок", "Улица и дом"))
+                InputField(street, { street = it; houseQueues = null }, tr("Вулиця і будинок", "Улица и дом"))
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -333,8 +362,9 @@ fun AddressEditor(repo: OutageRepository, initial: Address?, compact: Boolean = 
             val ready = region != null && queue != null
             PrimaryButton(tr("Зберегти", "Сохранить"), {
                 val r = region ?: return@PrimaryButton; val q = queue ?: return@PrimaryButton
-                onDone(Address(initial?.id ?: "home", label.trim().ifEmpty { initial?.label ?: tr("Дім", "Дом") }, street.trim(),
-                    LiveRepository.RegionCity[r] ?: "", r, q))
+                // Населённый пункт: из списка облэнерго или прежний (село в Прикарпатті не превращается в «Івано-Франківськ»).
+                onDone(Address(initial?.id?.takeIf { it.isNotEmpty() } ?: "home", label.trim().ifEmpty { initial?.label?.takeIf { it.isNotEmpty() } ?: tr("Дім", "Дом") }, street.trim(),
+                    city ?: LiveRepository.RegionCity[r] ?: "", r, q))
             }, Modifier.weight(1f), bg = if (ready) c.accent else c.track, fg = if (ready) c.onAccent else c.muted)
         }
     }

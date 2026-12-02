@@ -88,7 +88,10 @@ object MapAssets {
     fun city(ctx: Context, id: String = "kyiv"): CityMap = synchronized(this) {
         cities[id]?.let { return it }
         val file = downloaded(ctx, id)
-        if (file.exists()) runCatching { return read(file.inputStream(), id) }.onFailure { file.delete() }
+        if (file.exists()) runCatching { return read(file.inputStream(), id) }.onFailure {
+            // Битый файл удаляем вместе с отметкой о версии, чтобы refreshMap скачал карту заново.
+            file.delete(); java.io.File(file.parentFile, "$id.hash").delete()
+        }
         read(ctx.assets.open(CityFiles[id] ?: CityFiles.getValue("kyiv")), id)
     }
 

@@ -15,11 +15,15 @@ aapt2="$(ls -d "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/home/user/android-sdk}}"/bu
 [ -x "$aapt2" ] || { echo "нет aapt2 (Android SDK build-tools)" >&2; exit 1; }
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/v1/app"
-if git -C "$work" init -q -b apk && git -C "$work" fetch -q --depth 1 "$url" apk 2>/dev/null; then
-  git -C "$work" checkout -q FETCH_HEAD -- . 2>/dev/null || true
+# Берём текущую ветку apk, чтобы не потерять раздел другой сборки. Если ветка есть, а скачать не вышло — стоп.
+git -C "$work" init -q -b apk
+if git ls-remote --exit-code "$url" refs/heads/apk >/dev/null; then
+  ok=; for i in 1 2 3; do git -C "$work" fetch -q --depth 1 "$url" apk && ok=1 && break; sleep $((i * 3)); done
+  [ -n "$ok" ] || { echo "не удалось скачать ветку apk" >&2; exit 1; }
+  git -C "$work" checkout -q FETCH_HEAD -- .
 fi
 for apk in "$@"; do
-  badge="$("$aapt2" dump badging "$apk" | head -1)"
+  badge="$("$aapt2" dump badging "$apk" | awk 'NR==1')"
   pkg="$(sed -n "s/.*package: name='\([^']*\)'.*/\1/p" <<<"$badge")"
   code="$(sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" <<<"$badge")"
   name="$(sed -n "s/.*versionName='\([^']*\)'.*/\1/p" <<<"$badge")"

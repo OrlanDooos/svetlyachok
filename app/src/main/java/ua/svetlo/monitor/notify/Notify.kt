@@ -21,6 +21,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.withLock
 import ua.svetlo.monitor.MainActivity
 import ua.svetlo.monitor.R
 import ua.svetlo.monitor.SvetloApp
@@ -44,6 +45,9 @@ object Notifications {
     const val FEEDBACK = "feedback"
     /** Extra интента: какой экран открыть по нажатию на уведомление (маршрут навигации). */
     const val OPEN = "open"
+    /** Номера уведомлений: у каждого вида свой, чтобы одно не затирало другое. */
+    const val ID_UPDATE = 300
+    const val ID_FEEDBACK = 301
 
     fun createChannels(ctx: Context) {
         if (Build.VERSION.SDK_INT < 26) return
@@ -78,7 +82,10 @@ object Notifications {
 
 private fun quiet(s: Settings, t: LocalDateTime) = s.quietNight && (t.hour >= 23 || t.hour < 7)
 
-/** Напоминания по графику: за N минут до отключения и когда свет должны вернуть. */
+/** Окно отключения по графику. [maybe] — окно только из «можливо». */
+data class OffWindow(val start: LocalDateTime, val end: LocalDateTime, val maybe: Boolean)
+
+/** Напоминания по графику: за N минут до отключения и когда свет должны вернуть; плюс обновление виджета на границах окон. */
 object Reminders {
     private const val PREFS = "reminders"
 
@@ -94,45 +101,63 @@ object Reminders {
         if (!s.onboarded) { prefs.edit().putStringSet("ids", ids).apply(); return }
         val now = LocalDateTime.now(DataSource.Kyiv)
         var code = 1000
+        fun add(at: LocalDateTime, title: String?, text: String?, silent: Boolean) {
+            set(ctx, am, code, at, title, text, silent); ids += code.toString(); code++
+        }
         s.addresses.forEach { a ->
-            if ((repo.summary(a.region)?.mode ?: RegionMode.Unknown) != RegionMode.Schedule) return@forEach
-            val windows = offWindows(repo, a.region, a.queue, now).take(3)
-            windows.forEach { (start, end) ->
+            val mode = repo.summary(a.region)?.mode ?: RegionMode.Unknown
+            // При аварийных график показываем, значит и напоминаем по нему (с пометкой). При блэкауте графиков нет.
+            if (mode != RegionMode.Schedule && mode != RegionMode.Emergency) return@forEach
+            val note = if (mode == RegionMode.Emergency) " " + tr("Аварійні відключення: графік може не діяти.", "Аварийные отключения: график может не действовать.") else ""
+            val windows = offWindows(repo, a.region, a.queue, now).take(4)
+            windows.forEach { w ->
                 val who = "${a.labelName} · ${tr("черга", "очередь")} ${a.queue}"
                 if (s.remindMinutes > 0) {
-                    val at = start.minusMinutes(s.remindMinutes.toLong())
+                    val at = w.start.minusMinutes(s.remindMinutes.toLong())
                     if (at.isAfter(now)) {
-                        set(ctx, am, code++, at, tr("Через ${s.remindMinutes} хв відключать світло", "Через ${s.remindMinutes} мин отключат свет"),
-                            "$who. ${tr("Відключення", "Отключение")} ${start.hm()}–${end.hm()}", quiet(s, at)); ids += (code - 1).toString()
+                        val title = if (w.maybe) tr("Через ${s.remindMinutes} хв можливе відключення", "Через ${s.remindMinutes} мин возможно отключение")
+                            else tr("Через ${s.remindMinutes} хв відключать світло", "Через ${s.remindMinutes} мин отключат свет")
+                        add(at, title, "$who. ${if (w.maybe) tr("Можливе відключення", "Возможное отключение") else tr("Відключення", "Отключение")} ${w.start.hm()}–${w.end.hm()}.$note", quiet(s, at))
                     }
                 }
-                if (s.notifyPowerBack && end.isAfter(now)) {
-                    set(ctx, am, code++, end, tr("Світло мають увімкнути", "Свет должны включить"),
-                        "$who. ${tr("За графіком відключення закінчилось о", "По графику отключение закончилось в")} ${end.hm()}", quiet(s, end)); ids += (code - 1).toString()
+                if (s.notifyPowerBack && !w.maybe && w.end.isAfter(now)) {
+                    add(w.end, tr("Світло мають увімкнути", "Свет должны включить"),
+                        "$who. ${tr("За графіком відключення закінчилось о", "По графику отключение закончилось в")} ${w.end.hm()}.$note", quiet(s, w.end))
                 }
             }
         }
+        // Виджет перекрашиваем ровно на границах окон выбранного адреса (без уведомления).
+        val sel = s.selected
+        offWindows(repo, sel.region, sel.queue, now).take(4).forEach { w ->
+            if (w.start.isAfter(now)) add(w.start, null, null, true)
+            if (w.end.isAfter(now)) add(w.end, null, null, true)
+        }
+        // И в полночь: меняется «сьогодні».
+        add(now.toLocalDate().plusDays(1).atStartOfDay().plusMinutes(1), null, null, true)
         prefs.edit().putStringSet("ids", ids).apply()
     }
 
-    /** Окна отключений по графику на сегодня и завтра, начиная с текущего. */
-    fun offWindows(repo: OutageRepository, region: String, queue: String, now: LocalDateTime): List<Pair<LocalDateTime, LocalDateTime>> {
+    /** Окна отключений (и «можливо») по графику на сегодня и завтра, начиная с текущего. */
+    fun offWindows(repo: OutageRepository, region: String, queue: String, now: LocalDateTime): List<OffWindow> {
         val d0 = now.toLocalDate()
-        val days = listOf(d0, d0.plusDays(1)).map { repo.schedule(region, queue, it) }.filter { it.known && !it.forecast }
-        val out = mutableListOf<Pair<LocalDateTime, LocalDateTime>>()
+        val days = listOf(d0, d0.plusDays(1)).map { repo.schedule(region, queue, it) }.takeWhile { it.known && !it.forecast }
+        val out = mutableListOf<OffWindow>()
         days.forEach { d ->
-            d.windows(Slot.Off).forEach { r ->
+            val ranges = d.windows(Slot.Off).map { it to false } + d.windows(Slot.Maybe).map { it to true }
+            // Соседние «відключення» и «можливо» склеиваем в одно окно; «можливо» — только если всё окно «можливо».
+            ranges.sortedBy { it.first.first }.forEach { (r, maybe) ->
                 val a = d.date.atStartOfDay().plusMinutes(r.first * 30L)
                 val b = d.date.atStartOfDay().plusMinutes((r.last + 1) * 30L)
-                // Склеиваем окно через полночь.
-                if (out.isNotEmpty() && out.last().second == a) out[out.lastIndex] = out.last().first to b else out += a to b
+                if (out.isNotEmpty() && out.last().end == a) out[out.lastIndex] = out.last().let { it.copy(end = b, maybe = it.maybe && maybe) }
+                else out += OffWindow(a, b, maybe)
             }
         }
-        return out.filter { it.second.isAfter(now) }
+        return out.filter { it.end.isAfter(now) }
     }
 
-    private fun set(ctx: Context, am: AlarmManager, code: Int, at: LocalDateTime, title: String, text: String, silent: Boolean) {
-        val i = Intent(ctx, AlarmReceiver::class.java).putExtra("title", title).putExtra("text", text).putExtra("silent", silent).putExtra("id", code)
+    private fun set(ctx: Context, am: AlarmManager, code: Int, at: LocalDateTime, title: String?, text: String?, silent: Boolean) {
+        val i = Intent(ctx, AlarmReceiver::class.java).putExtra("silent", silent).putExtra("id", code)
+        if (title != null) i.putExtra("title", title).putExtra("text", text ?: "")
         val pi = PendingIntent.getBroadcast(ctx, code, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val t = at.atZone(DataSource.Kyiv).toInstant().toEpochMilli()
         // Окно в 2 минуты: точные будильники требуют особого разрешения, а точность до минуты здесь не нужна.
@@ -142,7 +167,9 @@ object Reminders {
 
 class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
-        Notifications.show(ctx, intent.getIntExtra("id", 1), Notifications.REMIND, intent.getStringExtra("title") ?: return, intent.getStringExtra("text") ?: "", intent.getBooleanExtra("silent", false))
+        intent.getStringExtra("title")?.let { title ->
+            Notifications.show(ctx, intent.getIntExtra("id", 1), Notifications.REMIND, title, intent.getStringExtra("text") ?: "", intent.getBooleanExtra("silent", false))
+        }
         Widget.updateAll(ctx)
     }
 }
@@ -152,6 +179,52 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         RefreshWorker.schedule(ctx)
         RefreshWorker.runOnce(ctx)
+    }
+}
+
+/**
+ * Проверка графиков с уведомлениями об изменениях. Одна на всё приложение: её зовут и фоновая проверка, и открытое
+ * приложение. Раньше открытое приложение скачивало новый график само, и фоновая проверка уже не видела изменений —
+ * уведомления «графік змінився» и «аварійні» не приходили.
+ */
+object Sync {
+    private val lock = kotlinx.coroutines.sync.Mutex()
+
+    /** false — сеть или сервер не ответили. */
+    suspend fun run(ctx: Context): Boolean = lock.withLock {
+        val app = ctx.applicationContext as SvetloApp
+        val s = app.settings.flow.first()
+        I18n.lang = s.lang
+        val regions = s.addresses.map { it.region }.toSet()
+        if (!s.onboarded) { app.schedules.refresh(regions); return@withLock app.schedules.lastError == null }
+        val repo = app.repository
+        val now = LocalDateTime.now(DataSource.Kyiv)
+        val dates = listOf(now.toLocalDate(), now.toLocalDate().plusDays(1))
+        fun snapshot() = s.addresses.associate { a -> a.id to dates.map { d -> repo.schedule(a.region, a.queue, d).let { if (it.known && !it.forecast) it.slots else null } } }
+        val beforeSlots = snapshot()
+        val beforeMode = s.addresses.associate { it.region to repo.summary(it.region)?.mode }
+        val changed = app.schedules.refresh(regions)
+        if (app.schedules.lastError != null) return@withLock false
+        val afterSlots = snapshot()
+        s.addresses.forEachIndexed { i, a ->
+            val mode = repo.summary(a.region)?.mode ?: RegionMode.Unknown
+            val was = beforeMode[a.region]
+            if (s.notifyEmergency && was != null && was != mode && (mode == RegionMode.Emergency || mode == RegionMode.Blackout)) {
+                Notifications.show(ctx, 200 + i, Notifications.EMERGENCY,
+                    if (mode == RegionMode.Blackout) tr("Блекаут", "Блэкаут") else tr("Аварійні відключення", "Аварийные отключения"),
+                    "${a.labelName}: " + (repo.region(a.region)?.attention?.take(220) ?: tr("аварійні відключення, графік може не діяти", "аварийные отключения, график может не действовать")))
+            } else if (s.notifyChanges && a.region in changed && beforeSlots[a.id] != afterSlots[a.id] && afterSlots[a.id]?.any { it != null } == true) {
+                val idx = dates.indices.firstOrNull { beforeSlots[a.id]?.getOrNull(it) != afterSlots[a.id]?.getOrNull(it) } ?: 0
+                val day = if (idx == 0) tr("сьогодні", "сегодня") else tr("завтра", "завтра")
+                val w = Reminders.offWindows(repo, a.region, a.queue, now).filter { it.start.toLocalDate() == dates[idx] || idx == 0 }.take(4)
+                Notifications.show(ctx, 100 + i, Notifications.CHANGES, if (beforeSlots[a.id]?.getOrNull(idx) == null) tr("Опубліковано графік на $day", "Опубликован график на $day") else tr("Графік на $day змінився", "График на $day изменился"),
+                    "${a.labelName} · ${tr("черга", "очередь")} ${a.queue}: " + (if (w.isEmpty()) tr("відключень немає", "отключений нет") else w.joinToString(", ") { "${it.start.hm()}–${it.end.hm()}" + if (it.maybe) tr(" (можливо)", " (возможно)") else "" }),
+                    silent = quiet(s, now))
+            }
+        }
+        Reminders.reschedule(ctx, repo, s)
+        Widget.updateAll(ctx)
+        true
     }
 }
 
@@ -167,48 +240,22 @@ class RefreshWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
             val fresh = Feedback.checkReplies(applicationContext)
             if (fresh.isNotEmpty()) {
                 val (item, reply) = fresh.last()
-                Notifications.show(applicationContext, 300, Notifications.FEEDBACK,
+                Notifications.show(applicationContext, Notifications.ID_FEEDBACK, Notifications.FEEDBACK,
                     if (fresh.size > 1) tr("Автор відповів на ваші відгуки (${fresh.size})", "Автор ответил на ваши отзывы (${fresh.size})") else tr("Автор відповів на ваш відгук", "Автор ответил на ваш отзыв"),
                     reply.text.take(300) + "\n\n" + tr("На: «${item.text.take(60)}»", "На: «${item.text.take(60)}»"), route = "feedback")
             }
         }
-        val repo = app.repository
-        val now = LocalDateTime.now(DataSource.Kyiv)
-        val dates = listOf(now.toLocalDate(), now.toLocalDate().plusDays(1))
-        fun snapshot() = s.addresses.associate { a -> a.id to dates.map { d -> repo.schedule(a.region, a.queue, d).let { if (it.known && !it.forecast) it.slots else null } } }
-        val beforeSlots = snapshot()
-        val beforeMode = s.addresses.associate { it.region to (repo.summary(it.region)?.mode ?: RegionMode.Unknown) }
-        val changed = app.schedules.refresh(s.addresses.map { it.region }.toSet())
-        if (app.schedules.lastError != null) return Result.retry()
-        val afterSlots = snapshot()
-        s.addresses.forEachIndexed { i, a ->
-            val mode = repo.summary(a.region)?.mode ?: RegionMode.Unknown
-            val was = beforeMode[a.region]
-            if (s.notifyEmergency && was != null && was != mode && (mode == RegionMode.Emergency || mode == RegionMode.Blackout)) {
-                Notifications.show(applicationContext, 200 + i, Notifications.EMERGENCY,
-                    if (mode == RegionMode.Blackout) tr("Блекаут", "Блэкаут") else tr("Аварійні відключення", "Аварийные отключения"),
-                    "${a.labelName}: " + (repo.region(a.region)?.attention?.take(220) ?: tr("аварійні відключення, графік може не діяти", "аварийные отключения, график может не действовать")))
-            } else if (s.notifyChanges && a.region in changed && beforeSlots[a.id] != afterSlots[a.id] && afterSlots[a.id]?.any { it != null } == true) {
-                val idx = dates.indices.firstOrNull { beforeSlots[a.id]?.getOrNull(it) != afterSlots[a.id]?.getOrNull(it) } ?: 0
-                val day = if (idx == 0) tr("сьогодні", "сегодня") else tr("завтра", "завтра")
-                val w = Reminders.offWindows(repo, a.region, a.queue, now).filter { it.first.toLocalDate() == dates[idx] || idx == 0 }.take(4)
-                Notifications.show(applicationContext, 100 + i, Notifications.CHANGES, if (beforeSlots[a.id]?.getOrNull(idx) == null) tr("Опубліковано графік на $day", "Опубликован график на $day") else tr("Графік на $day змінився", "График на $day изменился"),
-                    "${a.labelName} · ${tr("черга", "очередь")} ${a.queue}: " + (if (w.isEmpty()) tr("відключень немає", "отключений нет") else w.joinToString(", ") { "${it.first.hm()}–${it.second.hm()}" }),
-                    silent = quiet(s, now))
-            }
-        }
-        Reminders.reschedule(applicationContext, repo, s)
-        Widget.updateAll(applicationContext)
+        if (!Sync.run(applicationContext)) return Result.retry()
         notifyUpdate(s)
         return Result.success()
     }
 
-    /** Новая версия приложения: одно уведомление на версию (проверка не чаще раза в 6 часов). */
+/** Новая версия приложения: одно уведомление на версию (проверка не чаще раза в 6 часов). */
     private suspend fun notifyUpdate(s: Settings) {
         val info = runCatching { ua.svetlo.monitor.data.AppUpdate.check(applicationContext, 6 * 3600_000L) }.getOrNull() ?: return
         val prefs = applicationContext.getSharedPreferences("update", Context.MODE_PRIVATE)
         if (prefs.getInt("notified", 0) >= info.code) return
-        Notifications.show(applicationContext, 300, Notifications.UPDATES,
+        Notifications.show(applicationContext, Notifications.ID_UPDATE, Notifications.UPDATES,
             tr("Вийшов Світлячок ${info.name}", "Вышел Светлячок ${info.name}"),
             info.notes ?: tr("Відкрийте застосунок і натисніть «Оновити».", "Откройте приложение и нажмите «Обновить»."),
             silent = quiet(s, LocalDateTime.now(DataSource.Kyiv)))

@@ -116,6 +116,7 @@ fun ScheduleScreen(repo: OutageRepository, s: Settings, now: LocalDateTime, onRe
     val mode = remember(ver, region) { repo.summary(region)?.mode }
     val queueList = remember(ver, region) { repo.queues(region) }
     val today = days.first()
+    val offColor = ua.svetlo.monitor.ui.components.offColorFor(mode)
     val nowSlot = now.hour * 2 + now.minute / 30
 
     val weekCard: @Composable () -> Unit = {
@@ -130,14 +131,13 @@ fun ScheduleScreen(repo: OutageRepository, s: Settings, now: LocalDateTime, onRe
                         if (!d.known) Box(Modifier.weight(1f).height(if (w.widthClass == ua.svetlo.monitor.ui.WidthClass.Compact) 20.dp else 26.dp).clip(RoundedCornerShape(3.dp)).background(c.divider), contentAlignment = Alignment.Center) {
                             Text(if (i == 0) tr("графіка ще немає", "графика ещё нет") else tr("з'явиться ввечері", "появится вечером"), style = Type.caption, color = c.muted)
                         } else Box(Modifier.weight(1f).graphicsLayer { alpha = if (d.forecast) 0.75f else 1f }) {
-                            DayBar(d.slots, height = if (w.widthClass == ua.svetlo.monitor.ui.WidthClass.Compact) 20.dp else 26.dp, forecast = d.forecast, gap = 1.dp, radius = 3.dp,
+                            DayBar(d.slots, height = if (w.widthClass == ua.svetlo.monitor.ui.WidthClass.Compact) 20.dp else 26.dp, forecast = d.forecast, gap = 1.dp, radius = 3.dp, offColor = offColor,
                                 nowFraction = if (i == 0) (now.hour * 60 + now.minute) / 1440f else null)
                         }
                     }
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
-                    LegendItem(Status.Green, tr("Світло є", "Свет есть")); LegendItem(Status.Yellow, tr("Відключення", "Отключение")); LegendItem(Status.Maybe, tr("Можливо", "Возможно"))
-                    EarlyLegendItem()
+                    ua.svetlo.monitor.ui.components.ScheduleLegend(offColor, early = true)
                 }
                 Text(tr("Графік на завтра обленерго зазвичай публікує ввечері, ближче до 23:00. Ми перевіряємо кожні 10 хвилин і повідомимо, щойно він з'явиться.", "График на завтра облэнерго обычно публикует вечером, ближе к 23:00. Мы проверяем каждые 10 минут и сообщим, как только он появится."), style = Type.caption.copy(fontWeight = FontWeight.Medium), color = c.muted)
             }
@@ -155,7 +155,7 @@ fun ScheduleScreen(repo: OutageRepository, s: Settings, now: LocalDateTime, onRe
                     val past = r.last < nowSlot
                     val active = nowSlot in r
                     Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Box(Modifier.width(6.dp).height(36.dp).clip(CircleShape).background(if (maybe) Status.Maybe else Status.Yellow))
+                        Box(Modifier.width(6.dp).height(36.dp).clip(CircleShape).background(if (maybe) ua.svetlo.monitor.ui.components.maybeColorFor(offColor) else offColor))
                         Column(Modifier.weight(1f)) {
                             Text("${start.hm()} – ${end.hm()}", style = Type.bodyBold.copy(fontFamily = ua.svetlo.monitor.ui.theme.Onest, fontWeight = FontWeight.SemiBold), color = c.ink)
                             val note = when {
@@ -168,7 +168,7 @@ fun ScheduleScreen(repo: OutageRepository, s: Settings, now: LocalDateTime, onRe
                             Text(note, style = if (!past) Type.smallBold else Type.small, color = if (!past) c.yellowInk else c.muted)
                             if (earlyOn) Text(tr("Можуть дати раніше: з ${end.minusMinutes(30).hm()}", "Могут дать раньше: с ${end.minusMinutes(30).hm()}"), style = Type.caption, color = c.greenInk)
                         }
-                        if (!past && !maybe && s.remindMinutes > 0) Pill(tr("за ${s.remindMinutes} хв", "за ${s.remindMinutes} мин"), bg = c.accentSoft, fg = c.accent, border = null, icon = Icons.Rounded.NotificationsActive)
+                        if (!past && queue == s.selected.queue && s.remindMinutes > 0 && mode != ua.svetlo.monitor.data.RegionMode.Blackout) Pill(tr("за ${s.remindMinutes} хв", "за ${s.remindMinutes} мин"), bg = c.accentSoft, fg = c.accent, border = null, icon = Icons.Rounded.NotificationsActive)
                     }
                     if (i < windows.lastIndex) Box(Modifier.fillMaxWidth().height(1.dp).background(c.divider))
                 }
@@ -178,7 +178,8 @@ fun ScheduleScreen(repo: OutageRepository, s: Settings, now: LocalDateTime, onRe
     val remind: @Composable () -> Unit = {
         Rise(160) {
             SCard(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 18.dp, vertical = 6.dp)) {
-                ToggleRow(tr("Нагадувати перед відключенням", "Напоминать перед отключением"), tr("І повідомляти, коли графік змінюється", "И сообщать, когда график меняется"), s.remindMinutes > 0, onRemind)
+                ToggleRow(tr("Нагадувати перед відключенням", "Напоминать перед отключением"),
+                    if (s.remindMinutes > 0) tr("За ${s.remindMinutes} хв до початку · для всіх адрес", "За ${s.remindMinutes} мин до начала · для всех адресов") else tr("Вимкнено", "Выключено"), s.remindMinutes > 0, onRemind)
             }
         }
         if (ua.svetlo.monitor.data.Feedback.enabled) {
@@ -190,7 +191,7 @@ fun ScheduleScreen(repo: OutageRepository, s: Settings, now: LocalDateTime, onRe
     val header: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(tr("Графік", "График"), style = Type.h1, color = c.ink, modifier = Modifier.weight(1f))
-            Pill("${s.selected.labelName} · ${s.selected.queue}", border = c.line, style = Type.smallBold.copy(fontSize = Type.body.fontSize * 0.93f))
+            Pill(if (queue == s.selected.queue) "${s.selected.labelName} · ${s.selected.queue}" else tr("Черга $queue", "Очередь $queue"), border = c.line, style = Type.smallBold.copy(fontSize = Type.body.fontSize * 0.93f))
         }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             items(queueList) { q ->
@@ -223,16 +224,13 @@ fun AreaScreen(repo: OutageRepository, s: Settings, onBack: () -> Unit) {
     val c = Svetlo.colors
     if (a0 == null) {
         ScreenColumn {
-            BackHeader(s.selected.cityName, tr("Статистика району", "Статистика района"), onBack)
+            BackHeader(s.selected.cityName, tr("Статистика області", "Статистика области"), onBack)
             SCard(Modifier.fillMaxWidth()) { Text(tr("Для цієї області ще немає даних. Статистика з'явиться, щойно ми почнемо збирати графіки.", "Для этой области ещё нет данных. Статистика появится, как только мы начнём собирать графики."), style = Type.body, color = c.ink2) }
         }
         return
     }
     val a = a0
-    var period by remember { mutableIntStateOf(0) }
     val w = LocalWindow.current
-    val totals = Triple(a.days.sumOf { it.first }, a.days.sumOf { it.second }, a.days.sumOf { it.third })
-    val all = (totals.first + totals.second + totals.third).coerceAtLeast(1)
 
     val head: @Composable () -> Unit = {
         BackHeader(a.title, a.city, onBack)
@@ -246,12 +244,10 @@ fun AreaScreen(repo: OutageRepository, s: Settings, onBack: () -> Unit) {
     }
     val chart: @Composable () -> Unit = {
         SCard(Modifier.fillMaxWidth()) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(tr("Години без світла", "Часы без света"), style = Type.section, color = c.ink, modifier = Modifier.weight(1f))
-                Segmented(listOf(tr("7 днів", "7 дней"), tr("30 днів", "30 дней")), period, { period = it }, Modifier.width(190.dp))
-            }
+            Text(tr("Години без світла за ${a.days.size} дн.", "Часы без света за ${a.days.size} дн."), style = Type.section, color = c.ink)
+            Text(tr("У середньому по всіх чергах області, за графіками", "В среднем по всем очередям области, по графикам"), style = Type.caption, color = c.muted)
             val grow = remember { Animatable(0f) }
-            LaunchedEffect(period) { grow.snapTo(0f); grow.animateTo(1f, tween(700, easing = FastOutSlowInEasing)) }
+            LaunchedEffect(Unit) { grow.snapTo(0f); grow.animateTo(1f, tween(700, easing = FastOutSlowInEasing)) }
             val maxMin = a.days.maxOf { it.first + it.second + it.third }.coerceAtLeast(1)
             Row(Modifier.fillMaxWidth().height(110.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Bottom) {
                 a.days.forEachIndexed { i, d ->
@@ -266,26 +262,6 @@ fun AreaScreen(repo: OutageRepository, s: Settings, onBack: () -> Unit) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 a.dayLabels.forEachIndexed { i, l -> Text(l, style = Type.caption, color = if (i == a.dayLabels.lastIndex) c.ink else c.muted, textAlign = TextAlign.Center, modifier = Modifier.weight(1f)) }
             }
-            if (period == 1) Text(tr("За 30 днів даних поки мало, показуємо останній тиждень.", "За 30 дней данных пока мало, показываем последнюю неделю."), style = Type.caption.copy(fontWeight = FontWeight.Medium), color = c.muted)
-        }
-    }
-    val types: @Composable () -> Unit = {
-        SCard(Modifier.fillMaxWidth()) {
-            Text(tr("За типами відключень", "По типам отключений"), style = Type.section, color = c.ink)
-            listOf(Triple(tr("Стабілізаційні", "Стабилизационные"), totals.first, Status.Yellow), Triple(tr("Аварійні", "Аварийные"), totals.second, Status.Red), Triple(tr("Блекаут", "Блэкаут"), totals.third, Status.Black)).forEachIndexed { i, (n, m, col) ->
-                val share = m.toFloat() / all
-                val anim = remember { Animatable(0f) }
-                LaunchedEffect(Unit) { anim.animateTo(share, tween(800, delayMillis = i * 100, easing = FastOutSlowInEasing)) }
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row { Text(n, style = Type.bodyBold.copy(fontSize = Type.body.fontSize * 0.93f), color = c.ink, modifier = Modifier.weight(1f)); Text("${formatShort(m / a.days.size.coerceAtLeast(1))} · ${(share * 100).toInt()}%", style = Type.small, color = c.ink2) }
-                    Box(Modifier.fillMaxWidth().height(8.dp).clip(CircleShape).background(c.divider)) { Box(Modifier.fillMaxWidth(anim.value).height(8.dp).clip(CircleShape).background(col)) }
-                }
-            }
-            Box(Modifier.fillMaxWidth().height(1.dp).background(c.divider))
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) { Dot(Status.Blue); Text(tr("Планових робіт не було", "Плановых работ не было"), style = Type.small, color = c.ink2) }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) { Dot(Status.Orange); Text(tr("Локальних аварій не було", "Локальных аварий не было"), style = Type.small, color = c.ink2) }
         }
     }
     val queues: @Composable () -> Unit = {
@@ -293,11 +269,18 @@ fun AreaScreen(repo: OutageRepository, s: Settings, onBack: () -> Unit) {
             SectionHeader(tr("Черги області", "Очереди области"), tr("зараз", "сейчас"))
             a.queueOff.entries.chunked(6).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    row.forEach { (q, off) ->
-                        Box(Modifier.weight(1f).heightIn(min = 34.dp).clip(RoundedCornerShape(10.dp)).background(if (off) a.type.takeIf { it != OutageType.None }?.color ?: Status.Yellow else c.greenSoft), contentAlignment = Alignment.Center) {
-                            Text(q, style = Type.caption.copy(fontWeight = FontWeight.ExtraBold), color = if (off) (if (a.type == OutageType.Stabilization) c.ink else androidx.compose.ui.graphics.Color.White) else c.greenInk)
+                    row.forEach { (q, t) ->
+                        val (bg, fg) = when (t) {
+                            OutageType.None -> c.greenSoft to c.greenInk
+                            OutageType.NoData -> c.track to c.muted
+                            OutageType.Stabilization -> Status.Yellow to c.ink
+                            else -> t.color to androidx.compose.ui.graphics.Color.White
+                        }
+                        Box(Modifier.weight(1f).heightIn(min = 34.dp).clip(RoundedCornerShape(10.dp)).background(bg), contentAlignment = Alignment.Center) {
+                            Text(q, style = Type.caption.copy(fontWeight = FontWeight.ExtraBold), color = fg)
                         }
                     }
+                    repeat(6 - row.size) { Box(Modifier.weight(1f)) }
                 }
             }
         }
@@ -305,7 +288,7 @@ fun AreaScreen(repo: OutageRepository, s: Settings, onBack: () -> Unit) {
     if (w.twoPane) {
         Row(Modifier.fillMaxSize().padding(horizontal = w.gutter), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) { head(); chart() }
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) { Box(Modifier.height(56.dp)); types(); queues() }
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) { Box(Modifier.height(56.dp)); queues() }
         }
-    } else ScreenColumn { head(); chart(); types(); queues() }
+    } else ScreenColumn { head(); chart(); queues() }
 }
