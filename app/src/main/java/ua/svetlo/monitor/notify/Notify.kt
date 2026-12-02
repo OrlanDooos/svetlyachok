@@ -52,11 +52,11 @@ object Notifications {
     fun createChannels(ctx: Context) {
         if (Build.VERSION.SDK_INT < 26) return
         val nm = ctx.getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(REMIND, "Нагадування про відключення", NotificationManager.IMPORTANCE_HIGH))
-        nm.createNotificationChannel(NotificationChannel(CHANGES, "Зміни графіка", NotificationManager.IMPORTANCE_DEFAULT))
-        nm.createNotificationChannel(NotificationChannel(EMERGENCY, "Аварійні відключення", NotificationManager.IMPORTANCE_HIGH))
-        nm.createNotificationChannel(NotificationChannel(UPDATES, "Оновлення застосунку", NotificationManager.IMPORTANCE_DEFAULT))
-        nm.createNotificationChannel(NotificationChannel(FEEDBACK, "Відповіді на відгуки", NotificationManager.IMPORTANCE_DEFAULT))
+        nm.createNotificationChannel(NotificationChannel(REMIND, tr("Нагадування про відключення", "Напоминания об отключениях", "Outage reminders"), NotificationManager.IMPORTANCE_HIGH))
+        nm.createNotificationChannel(NotificationChannel(CHANGES, tr("Зміни графіка", "Изменения графика", "Schedule changes"), NotificationManager.IMPORTANCE_DEFAULT))
+        nm.createNotificationChannel(NotificationChannel(EMERGENCY, tr("Аварійні відключення", "Аварийные отключения", "Emergency outages"), NotificationManager.IMPORTANCE_HIGH))
+        nm.createNotificationChannel(NotificationChannel(UPDATES, tr("Оновлення застосунку", "Обновления приложения", "App updates"), NotificationManager.IMPORTANCE_DEFAULT))
+        nm.createNotificationChannel(NotificationChannel(FEEDBACK, tr("Відповіді на відгуки", "Ответы на отзывы", "Feedback replies"), NotificationManager.IMPORTANCE_DEFAULT))
     }
 
     fun allowed(ctx: Context): Boolean =
@@ -108,21 +108,21 @@ object Reminders {
             val mode = repo.summary(a.region)?.mode ?: RegionMode.Unknown
             // При аварийных график показываем, значит и напоминаем по нему (с пометкой). При блэкауте графиков нет.
             if (mode != RegionMode.Schedule && mode != RegionMode.Emergency) return@forEach
-            val note = if (mode == RegionMode.Emergency) " " + tr("Аварійні відключення: графік може не діяти.", "Аварийные отключения: график может не действовать.") else ""
+            val note = if (mode == RegionMode.Emergency) " " + tr("Аварійні відключення: графік може не діяти.", "Аварийные отключения: график может не действовать.", "Emergency outages: the schedule may not apply.") else ""
             val windows = offWindows(repo, a.region, a.queue, now).take(4)
             windows.forEach { w ->
-                val who = "${a.labelName} · ${tr("черга", "очередь")} ${a.queue}"
+                val who = "${a.labelName} · ${tr("черга", "очередь", "queue")} ${a.queue}"
                 if (s.remindMinutes > 0) {
                     val at = w.start.minusMinutes(s.remindMinutes.toLong())
                     if (at.isAfter(now)) {
-                        val title = if (w.maybe) tr("Через ${s.remindMinutes} хв можливе відключення", "Через ${s.remindMinutes} мин возможно отключение")
-                            else tr("Через ${s.remindMinutes} хв відключать світло", "Через ${s.remindMinutes} мин отключат свет")
-                        add(at, title, "$who. ${if (w.maybe) tr("Можливе відключення", "Возможное отключение") else tr("Відключення", "Отключение")} ${w.start.hm()}–${w.end.hm()}.$note", quiet(s, at))
+                        val title = if (w.maybe) tr("Через ${s.remindMinutes} хв можливе відключення", "Через ${s.remindMinutes} мин возможно отключение", "Possible outage in ${s.remindMinutes} min")
+                            else tr("Через ${s.remindMinutes} хв відключать світло", "Через ${s.remindMinutes} мин отключат свет", "Power goes off in ${s.remindMinutes} min")
+                        add(at, title, "$who. ${if (w.maybe) tr("Можливе відключення", "Возможное отключение", "Possible outage") else tr("Відключення", "Отключение", "Outage")} ${w.start.hm()}–${w.end.hm()}.$note", quiet(s, at))
                     }
                 }
                 if (s.notifyPowerBack && !w.maybe && w.end.isAfter(now)) {
-                    add(w.end, tr("Світло мають увімкнути", "Свет должны включить"),
-                        "$who. ${tr("За графіком відключення закінчилось о", "По графику отключение закончилось в")} ${w.end.hm()}.$note", quiet(s, w.end))
+                    add(w.end, tr("Світло мають увімкнути", "Свет должны включить", "Power should be back"),
+                        "$who. ${tr("За графіком відключення закінчилось о", "По графику отключение закончилось в", "Scheduled outage ended at")} ${w.end.hm()}.$note", quiet(s, w.end))
                 }
             }
         }
@@ -211,14 +211,14 @@ object Sync {
             val was = beforeMode[a.region]
             if (s.notifyEmergency && was != null && was != mode && (mode == RegionMode.Emergency || mode == RegionMode.Blackout)) {
                 Notifications.show(ctx, 200 + i, Notifications.EMERGENCY,
-                    if (mode == RegionMode.Blackout) tr("Блекаут", "Блэкаут") else tr("Аварійні відключення", "Аварийные отключения"),
-                    "${a.labelName}: " + (repo.region(a.region)?.attention?.take(220) ?: tr("аварійні відключення, графік може не діяти", "аварийные отключения, график может не действовать")))
+                    if (mode == RegionMode.Blackout) tr("Блекаут", "Блэкаут", "Blackout") else tr("Аварійні відключення", "Аварийные отключения", "Emergency outages"),
+                    "${a.labelName}: " + (repo.region(a.region)?.attention?.take(220) ?: tr("аварійні відключення, графік може не діяти", "аварийные отключения, график может не действовать", "emergency outages, the schedule may not apply")))
             } else if (s.notifyChanges && a.region in changed && beforeSlots[a.id] != afterSlots[a.id] && afterSlots[a.id]?.any { it != null } == true) {
                 val idx = dates.indices.firstOrNull { beforeSlots[a.id]?.getOrNull(it) != afterSlots[a.id]?.getOrNull(it) } ?: 0
-                val day = if (idx == 0) tr("сьогодні", "сегодня") else tr("завтра", "завтра")
+                val day = if (idx == 0) tr("сьогодні", "сегодня", "today") else tr("завтра", "завтра", "tomorrow")
                 val w = Reminders.offWindows(repo, a.region, a.queue, now).filter { it.start.toLocalDate() == dates[idx] || idx == 0 }.take(4)
-                Notifications.show(ctx, 100 + i, Notifications.CHANGES, if (beforeSlots[a.id]?.getOrNull(idx) == null) tr("Опубліковано графік на $day", "Опубликован график на $day") else tr("Графік на $day змінився", "График на $day изменился"),
-                    "${a.labelName} · ${tr("черга", "очередь")} ${a.queue}: " + (if (w.isEmpty()) tr("відключень немає", "отключений нет") else w.joinToString(", ") { "${it.start.hm()}–${it.end.hm()}" + if (it.maybe) tr(" (можливо)", " (возможно)") else "" }),
+                Notifications.show(ctx, 100 + i, Notifications.CHANGES, if (beforeSlots[a.id]?.getOrNull(idx) == null) tr("Опубліковано графік на $day", "Опубликован график на $day", "Schedule for $day published") else tr("Графік на $day змінився", "График на $day изменился", "Schedule for $day changed"),
+                    "${a.labelName} · ${tr("черга", "очередь", "queue")} ${a.queue}: " + (if (w.isEmpty()) tr("відключень немає", "отключений нет", "no outages") else w.joinToString(", ") { "${it.start.hm()}–${it.end.hm()}" + if (it.maybe) tr(" (можливо)", " (возможно)", " (possible)") else "" }),
                     silent = quiet(s, now))
             }
         }
@@ -241,8 +241,8 @@ class RefreshWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
             if (fresh.isNotEmpty()) {
                 val (item, reply) = fresh.last()
                 Notifications.show(applicationContext, Notifications.ID_FEEDBACK, Notifications.FEEDBACK,
-                    if (fresh.size > 1) tr("Автор відповів на ваші відгуки (${fresh.size})", "Автор ответил на ваши отзывы (${fresh.size})") else tr("Автор відповів на ваш відгук", "Автор ответил на ваш отзыв"),
-                    reply.text.take(300) + "\n\n" + tr("На: «${item.text.take(60)}»", "На: «${item.text.take(60)}»"), route = "feedback")
+                    if (fresh.size > 1) tr("Автор відповів на ваші відгуки (${fresh.size})", "Автор ответил на ваши отзывы (${fresh.size})", "The author replied to your feedback (${fresh.size})") else tr("Автор відповів на ваш відгук", "Автор ответил на ваш отзыв", "The author replied to your feedback"),
+                    reply.text.take(300) + "\n\n" + tr("На: «${item.text.take(60)}»", "На: «${item.text.take(60)}»", "Re: «${item.text.take(60)}»"), route = "feedback")
             }
         }
         runCatching { ua.svetlo.monitor.data.Stats.ping(applicationContext, s.selected.region, fg = false) }
@@ -257,8 +257,8 @@ class RefreshWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
         val prefs = applicationContext.getSharedPreferences("update", Context.MODE_PRIVATE)
         if (prefs.getInt("notified", 0) >= info.code) return
         Notifications.show(applicationContext, Notifications.ID_UPDATE, Notifications.UPDATES,
-            tr("Вийшов Світлячок ${info.name}", "Вышел Светлячок ${info.name}"),
-            info.notes ?: tr("Відкрийте застосунок і натисніть «Оновити».", "Откройте приложение и нажмите «Обновить»."),
+            tr("Вийшов Світлячок ${info.name}", "Вышел Светлячок ${info.name}", "Svitlyachok ${info.name} is out"),
+            info.notes ?: tr("Відкрийте застосунок і натисніть «Оновити».", "Откройте приложение и нажмите «Обновить».", "Open the app and tap «Update»."),
             silent = quiet(s, LocalDateTime.now(DataSource.Kyiv)))
         prefs.edit().putInt("notified", info.code).apply()
     }

@@ -125,14 +125,14 @@ fun ScheduleScreen(repo: OutageRepository, s: Settings, now: LocalDateTime, onRe
     val weekCard: @Composable () -> Unit = {
         Rise {
             SCard(Modifier.fillMaxWidth()) {
-                SectionHeader(tr("Сьогодні і завтра", "Сегодня и завтра"), tr("Детально по годинах", "Подробно по часам")) { onDetail(0) }
+                SectionHeader(tr("Сьогодні і завтра", "Сегодня и завтра", "Today and tomorrow"), tr("Детально по годинах", "Подробно по часам", "Hour by hour")) { onDetail(0) }
                 days.forEachIndexed { i, d ->
                     Row(Modifier.clip(RoundedCornerShape(8.dp)).clickable { onDetail(i) }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(if (i == 0) tr("Сьогодні", "Сегодня") else tr("Завтра", "Завтра"),
+                        Text(if (i == 0) tr("Сьогодні", "Сегодня", "Today") else tr("Завтра", "Завтра", "Tomorrow"),
                             style = Type.caption.copy(fontWeight = if (i == 0) FontWeight.ExtraBold else FontWeight.SemiBold),
                             color = if (i == 0) c.ink else c.muted, modifier = Modifier.width(60.dp))
                         if (!d.known) Box(Modifier.weight(1f).height(if (w.widthClass == ua.svetlo.monitor.ui.WidthClass.Compact) 20.dp else 26.dp).clip(RoundedCornerShape(3.dp)).background(c.divider), contentAlignment = Alignment.Center) {
-                            Text(if (i == 0) tr("графіка ще немає", "графика ещё нет") else tr("з'явиться ввечері", "появится вечером"), style = Type.caption, color = c.muted)
+                            Text(if (i == 0) tr("графіка ще немає", "графика ещё нет", "no schedule yet") else tr("з'явиться ввечері", "появится вечером", "comes in the evening"), style = Type.caption, color = c.muted)
                         } else Box(Modifier.weight(1f).graphicsLayer { alpha = if (d.forecast) 0.75f else 1f }) {
                             DayBar(d.slots, height = if (w.widthClass == ua.svetlo.monitor.ui.WidthClass.Compact) 20.dp else 26.dp, forecast = d.forecast, gap = 1.dp, radius = 3.dp, offColor = offColor,
                                 nowFraction = if (i == 0) (now.hour * 60 + now.minute) / 1440f else null)
@@ -142,7 +142,7 @@ fun ScheduleScreen(repo: OutageRepository, s: Settings, now: LocalDateTime, onRe
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
                     ua.svetlo.monitor.ui.components.ScheduleLegend(offColor, early = true)
                 }
-                Text(tr("Графік на завтра обленерго зазвичай публікує ввечері, ближче до 23:00. Ми перевіряємо кожні 10 хвилин і повідомимо, щойно він з'явиться.", "График на завтра облэнерго обычно публикует вечером, ближе к 23:00. Мы проверяем каждые 10 минут и сообщим, как только он появится."), style = Type.caption.copy(fontWeight = FontWeight.Medium), color = c.muted)
+                Text(tr("Графік на завтра обленерго зазвичай публікує ввечері, ближче до 23:00. Ми перевіряємо кожні 10 хвилин і повідомимо, щойно він з'явиться.", "График на завтра облэнерго обычно публикует вечером, ближе к 23:00. Мы проверяем каждые 10 минут и сообщим, как только он появится.", "The oblenergo usually publishes tomorrow's schedule in the evening, around 23:00. We check every 10 minutes and will let you know as soon as it appears."), style = Type.caption.copy(fontWeight = FontWeight.Medium), color = c.muted)
             }
         }
     }
@@ -150,8 +150,8 @@ fun ScheduleScreen(repo: OutageRepository, s: Settings, now: LocalDateTime, onRe
         Rise(80) {
             SCard(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 18.dp, vertical = 6.dp)) {
                 val windows = (today.windows(Slot.Off).map { it to false } + today.windows(Slot.Maybe).map { it to true }).sortedBy { it.first.first }
-                if (!today.known) Text(tr("Графік на сьогодні ще не опубліковано", "График на сегодня ещё не опубликован"), style = Type.body, color = c.ink2, modifier = Modifier.padding(vertical = 12.dp))
-                else if (windows.isEmpty()) Text(tr("Сьогодні відключень немає", "Сегодня отключений нет"), style = Type.body, color = c.ink2, modifier = Modifier.padding(vertical = 12.dp))
+                if (!today.known) Text(tr("Графік на сьогодні ще не опубліковано", "График на сегодня ещё не опубликован", "Today's schedule has not been published yet"), style = Type.body, color = c.ink2, modifier = Modifier.padding(vertical = 12.dp))
+                else if (windows.isEmpty()) Text(tr("Сьогодні відключень немає", "Сегодня отключений нет", "No outages today"), style = Type.body, color = c.ink2, modifier = Modifier.padding(vertical = 12.dp))
                 windows.forEachIndexed { i, (r, maybe) ->
                     val start = now.toLocalDate().atStartOfDay().plusMinutes(r.first * 30L)
                     val end = now.toLocalDate().atStartOfDay().plusMinutes((r.last + 1) * 30L)
@@ -162,16 +162,16 @@ fun ScheduleScreen(repo: OutageRepository, s: Settings, now: LocalDateTime, onRe
                         Column(Modifier.weight(1f)) {
                             Text("${start.hm()} – ${end.hm()}", style = Type.bodyBold.copy(fontFamily = ua.svetlo.monitor.ui.theme.Onest, fontWeight = FontWeight.SemiBold), color = c.ink)
                             val note = when {
-                                past -> if (maybe) tr("Можливе відключення · минуло", "Возможное отключение · прошло") else tr("Минуло · ${formatDuration((r.last - r.first + 1) * 30L)}", "Прошло · ${formatDuration((r.last - r.first + 1) * 30L)}")
-                                active -> tr("Триває зараз · увімкнуть о ${end.hm()}", "Идёт сейчас · включат в ${end.hm()}")
-                                maybe -> tr("Можливе відключення", "Возможное отключение")
-                                else -> tr("Через ${formatDuration(between(now, start))}", "Через ${formatDuration(between(now, start))}")
+                                past -> if (maybe) tr("Можливе відключення · минуло", "Возможное отключение · прошло", "Possible outage · over") else tr("Минуло · ${formatDuration((r.last - r.first + 1) * 30L)}", "Прошло · ${formatDuration((r.last - r.first + 1) * 30L)}", "Over · ${formatDuration((r.last - r.first + 1) * 30L)}")
+                                active -> tr("Триває зараз · увімкнуть о ${end.hm()}", "Идёт сейчас · включат в ${end.hm()}", "In progress · back on at ${end.hm()}")
+                                maybe -> tr("Можливе відключення", "Возможное отключение", "Possible outage")
+                                else -> tr("Через ${formatDuration(between(now, start))}", "Через ${formatDuration(between(now, start))}", "In ${formatDuration(between(now, start))}")
                             }
                             val earlyOn = !maybe && !past && r.last < 47 && today.slots.getOrElse(r.last + 1) { Slot.On } == Slot.On
                             Text(note, style = if (!past) Type.smallBold else Type.small, color = if (!past) c.yellowInk else c.muted)
-                            if (earlyOn) Text(tr("Можуть дати раніше: з ${end.minusMinutes(30).hm()}", "Могут дать раньше: с ${end.minusMinutes(30).hm()}"), style = Type.caption, color = c.greenInk)
+                            if (earlyOn) Text(tr("Можуть дати раніше: з ${end.minusMinutes(30).hm()}", "Могут дать раньше: с ${end.minusMinutes(30).hm()}", "May come back earlier: from ${end.minusMinutes(30).hm()}"), style = Type.caption, color = c.greenInk)
                         }
-                        if (!past && queue == s.selected.queue && s.remindMinutes > 0 && mode != ua.svetlo.monitor.data.RegionMode.Blackout) Pill(tr("за ${s.remindMinutes} хв", "за ${s.remindMinutes} мин"), bg = c.accentSoft, fg = c.accent, border = null, icon = Icons.Rounded.NotificationsActive)
+                        if (!past && queue == s.selected.queue && s.remindMinutes > 0 && mode != ua.svetlo.monitor.data.RegionMode.Blackout) Pill(tr("за ${s.remindMinutes} хв", "за ${s.remindMinutes} мин", "${s.remindMinutes} min before"), bg = c.accentSoft, fg = c.accent, border = null, icon = Icons.Rounded.NotificationsActive)
                     }
                     if (i < windows.lastIndex) Box(Modifier.fillMaxWidth().height(1.dp).background(c.divider))
                 }
@@ -181,20 +181,20 @@ fun ScheduleScreen(repo: OutageRepository, s: Settings, now: LocalDateTime, onRe
     val remind: @Composable () -> Unit = {
         Rise(160) {
             SCard(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 18.dp, vertical = 6.dp)) {
-                ToggleRow(tr("Нагадувати перед відключенням", "Напоминать перед отключением"),
-                    if (s.remindMinutes > 0) tr("За ${s.remindMinutes} хв до початку · для всіх адрес", "За ${s.remindMinutes} мин до начала · для всех адресов") else tr("Вимкнено", "Выключено"), s.remindMinutes > 0, onRemind)
+                ToggleRow(tr("Нагадувати перед відключенням", "Напоминать перед отключением", "Remind before an outage"),
+                    if (s.remindMinutes > 0) tr("За ${s.remindMinutes} хв до початку · для всіх адрес", "За ${s.remindMinutes} мин до начала · для всех адресов", "${s.remindMinutes} min before start · for all addresses") else tr("Вимкнено", "Выключено", "Off"), s.remindMinutes > 0, onRemind)
             }
         }
         if (ua.svetlo.monitor.data.Feedback.enabled) {
-            Text(tr("Графік не збігається з тим, що відбувається у вас? Напишіть нам", "График не совпадает с тем, что происходит у вас? Напишите нам"),
+            Text(tr("Графік не збігається з тим, що відбувається у вас? Напишіть нам", "График не совпадает с тем, что происходит у вас? Напишите нам", "Schedule doesn't match what is happening at your place? Write to us"),
                 style = Type.smallBold, color = c.accent,
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(onClick = onFeedback).padding(vertical = 10.dp, horizontal = 4.dp))
         }
     }
     val header: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(tr("Графік", "График"), style = Type.h1, color = c.ink, modifier = Modifier.weight(1f))
-            Pill(if (queue == s.selected.queue) "${s.selected.labelName} · ${s.selected.queue}" else tr("Черга $queue", "Очередь $queue"), border = c.line, style = Type.smallBold.copy(fontSize = Type.body.fontSize * 0.93f))
+            Text(tr("Графік", "График", "Schedule"), style = Type.h1, color = c.ink, modifier = Modifier.weight(1f))
+            Pill(if (queue == s.selected.queue) "${s.selected.labelName} · ${s.selected.queue}" else tr("Черга $queue", "Очередь $queue", "Queue $queue"), border = c.line, style = Type.smallBold.copy(fontSize = Type.body.fontSize * 0.93f))
         }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             items(queueList) { q ->
@@ -207,7 +207,7 @@ fun ScheduleScreen(repo: OutageRepository, s: Settings, now: LocalDateTime, onRe
             }
         }
         if (mode == ua.svetlo.monitor.data.RegionMode.Emergency || mode == ua.svetlo.monitor.data.RegionMode.Blackout) {
-            Pill(if (mode == ua.svetlo.monitor.data.RegionMode.Blackout) tr("Зараз графіки не діють: блекаут", "Сейчас графики не действуют: блэкаут") else tr("Аварійні відключення: графік може не діяти", "Аварийные отключения: график может не действовать"), bg = c.redSoft, fg = c.redInk, border = null, dot = Status.Red, blink = true)
+            Pill(if (mode == ua.svetlo.monitor.data.RegionMode.Blackout) tr("Зараз графіки не діють: блекаут", "Сейчас графики не действуют: блэкаут", "Schedules do not apply now: blackout") else tr("Аварійні відключення: графік може не діяти", "Аварийные отключения: график может не действовать", "Emergency outages: the schedule may not apply"), bg = c.redSoft, fg = c.redInk, border = null, dot = Status.Red, blink = true)
         }
     }
     if (w.twoPane) {
@@ -227,8 +227,8 @@ fun AreaScreen(repo: OutageRepository, s: Settings, onBack: () -> Unit) {
     val c = Svetlo.colors
     if (a0 == null) {
         ScreenColumn {
-            BackHeader(s.selected.cityName, tr("Статистика області", "Статистика области"), onBack)
-            SCard(Modifier.fillMaxWidth()) { Text(tr("Для цієї області ще немає даних. Статистика з'явиться, щойно ми почнемо збирати графіки.", "Для этой области ещё нет данных. Статистика появится, как только мы начнём собирать графики."), style = Type.body, color = c.ink2) }
+            BackHeader(s.selected.cityName, tr("Статистика області", "Статистика области", "Oblast statistics"), onBack)
+            SCard(Modifier.fillMaxWidth()) { Text(tr("Для цієї області ще немає даних. Статистика з'явиться, щойно ми почнемо збирати графіки.", "Для этой области ещё нет данных. Статистика появится, как только мы начнём собирать графики.", "No data for this oblast yet. Statistics will appear as soon as we start collecting schedules."), style = Type.body, color = c.ink2) }
         }
         return
     }
@@ -240,15 +240,15 @@ fun AreaScreen(repo: OutageRepository, s: Settings, onBack: () -> Unit) {
         SCard(Modifier.fillMaxWidth()) {
             val soft = when (a.type) { OutageType.Emergency -> c.redSoft; OutageType.Blackout -> c.blackSoft; OutageType.None -> c.greenSoft; else -> c.yellowSoft }
             val ink = when (a.type) { OutageType.Emergency -> c.redInk; OutageType.Blackout -> c.ink; OutageType.None -> c.greenInk; else -> c.yellowInk }
-            Pill(tr("Зараз: ${a.type.title.lowercase()}", "Сейчас: ${a.type.title.lowercase()}"), bg = soft, fg = ink, border = null, dot = a.type.color, blink = a.type == OutageType.Emergency)
+            Pill(tr("Зараз: ${a.type.title.lowercase()}", "Сейчас: ${a.type.title.lowercase()}", "Now: ${a.type.title.lowercase()}"), bg = soft, fg = ink, border = null, dot = a.type.color, blink = a.type == OutageType.Emergency)
             Text(formatDuration(a.avgMinutes.toLong()), style = Type.bigNumber, color = c.ink)
-            Text(tr("в середньому без світла на день за ${a.days.size} дн. (усі черги області)", "в среднем без света в день за ${a.days.size} дн. (все очереди области)"), style = Type.body, color = c.ink2)
+            Text(tr("в середньому без світла на день за ${a.days.size} дн. (усі черги області)", "в среднем без света в день за ${a.days.size} дн. (все очереди области)", "average time without power per day over ${a.days.size} d (all queues of the oblast)"), style = Type.body, color = c.ink2)
         }
     }
     val chart: @Composable () -> Unit = {
         SCard(Modifier.fillMaxWidth()) {
-            Text(tr("Години без світла за ${a.days.size} дн.", "Часы без света за ${a.days.size} дн."), style = Type.section, color = c.ink)
-            Text(tr("У середньому по всіх чергах області, за графіками", "В среднем по всем очередям области, по графикам"), style = Type.caption, color = c.muted)
+            Text(tr("Години без світла за ${a.days.size} дн.", "Часы без света за ${a.days.size} дн.", "Hours without power over ${a.days.size} d"), style = Type.section, color = c.ink)
+            Text(tr("У середньому по всіх чергах області, за графіками", "В среднем по всем очередям области, по графикам", "Average over all queues of the oblast, by schedules"), style = Type.caption, color = c.muted)
             val grow = remember { Animatable(0f) }
             LaunchedEffect(Unit) { grow.snapTo(0f); grow.animateTo(1f, tween(700, easing = FastOutSlowInEasing)) }
             val maxMin = a.days.maxOf { it.first + it.second + it.third }.coerceAtLeast(1)
@@ -269,7 +269,7 @@ fun AreaScreen(repo: OutageRepository, s: Settings, onBack: () -> Unit) {
     }
     val queues: @Composable () -> Unit = {
         SCard(Modifier.fillMaxWidth()) {
-            SectionHeader(tr("Черги області", "Очереди области"), tr("зараз", "сейчас"))
+            SectionHeader(tr("Черги області", "Очереди области", "Oblast queues"), tr("зараз", "сейчас", "now"))
             a.queueOff.entries.chunked(6).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     row.forEach { (q, t) ->

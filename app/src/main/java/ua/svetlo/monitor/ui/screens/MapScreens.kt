@@ -157,14 +157,14 @@ fun MapUkraineScreen(repo: OutageRepository, s: Settings, onCity: (String) -> Un
     val w = LocalWindow.current
 
     val search: @Composable () -> Unit = {
-        SearchField(query, { query = it }, tr("Місто, область або адреса", "Город, область или адрес"))
-        Segmented(listOf(tr("Україна", "Украина"), tr("Моє місто", "Мой город")), 0, {
+        SearchField(query, { query = it }, tr("Місто, область або адреса", "Город, область или адрес", "City, oblast or address"))
+        Segmented(listOf(tr("Україна", "Украина", "Ukraine"), tr("Моє місто", "Мой город", "My city")), 0, {
             if (it == 1) MapAssets.CityRegions[s.selected.region]?.let(onCity) ?: run { noCity = true }
         }, Modifier.fillMaxWidth())
         if (noCity) SCard(Modifier.fillMaxWidth()) {
             // Раньше открывался Печерськ Києва для любой области.
             Text(tr("Мапа будинків поки є лише для Запоріжжя і Печерського району Києва. Для вашого міста додамо згодом.",
-                "Карта домов пока есть только для Запорожья и Печерского района Киева. Для вашего города добавим позже."), style = Type.small, color = Svetlo.colors.ink2)
+                "Карта домов пока есть только для Запорожья и Печерского района Киева. Для вашего города добавим позже.", "The building map is only available for Zaporizhzhia and Kyiv's Pechersk district so far. We will add your city later."), style = Type.small, color = Svetlo.colors.ink2)
         }
     }
     val mapCard: @Composable () -> Unit = {
@@ -173,10 +173,10 @@ fun MapUkraineScreen(repo: OutageRepository, s: Settings, onCity: (String) -> Un
                 if (id in MapAssets.CityRegions && selected == id) onCity(MapAssets.cityIdFor(id)) else selected = id
             }
             FlowRow(Modifier.padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                LegendItem(Status.Green, tr("Ні", "Нет")); LegendItem(Status.Yellow, tr("Стабіліз.", "Стабилиз.")); LegendItem(Status.Red, tr("Аварійні", "Аварийные"))
-                LegendItem(Status.Black, tr("Блекаут", "Блэкаут")); LegendItem(Status.NoData, tr("Немає даних", "Нет данных"))
+                LegendItem(Status.Green, tr("Ні", "Нет", "None")); LegendItem(Status.Yellow, tr("Стабіліз.", "Стабилиз.", "Stabiliz.")); LegendItem(Status.Red, tr("Аварійні", "Аварийные", "Emergency"))
+                LegendItem(Status.Black, tr("Блекаут", "Блэкаут", "Blackout")); LegendItem(Status.NoData, tr("Немає даних", "Нет данных", "No data"))
             }
-            Text(tr("Статус за графіками обленерго. Сірі області — поки без даних.", "Статус по графикам облэнерго. Серые области — пока без данных."),
+            Text(tr("Статус за графіками обленерго. Сірі області — поки без даних.", "Статус по графикам облэнерго. Серые области — пока без данных.", "Status from oblenergo schedules. Grey oblasts have no data yet."),
                 style = Type.caption.copy(fontWeight = FontWeight.Medium), color = Svetlo.colors.muted, modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp))
         }
         selected?.let { id -> statuses[id]?.let { RegionCard(it, onCity = if (id in MapAssets.CityRegions) ({ onCity(MapAssets.cityIdFor(id)) }) else null) } }
@@ -186,7 +186,7 @@ fun MapUkraineScreen(repo: OutageRepository, s: Settings, onCity: (String) -> Un
             .filter { query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) }
             .sortedByDescending { it.avgMinutes }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SectionHeader(tr("Регіони · без світла сьогодні", "Регионы · без света сегодня"), if (showAll) tr("Згорнути", "Свернуть") else tr("Усі ${sorted.size}", "Все ${sorted.size}")) { showAll = !showAll }
+            SectionHeader(tr("Регіони · без світла сьогодні", "Регионы · без света сегодня", "Oblasts · without power today"), if (showAll) tr("Згорнути", "Свернуть", "Collapse") else tr("Усі ${sorted.size}", "Все ${sorted.size}", "All ${sorted.size}")) { showAll = !showAll }
             (if (showAll || query.isNotBlank()) sorted else sorted.take(5)).forEach { r ->
                 RegionRow(r) { selected = r.id }
             }
@@ -222,7 +222,7 @@ private fun UkraineCanvas(
         val scale = constraints.maxWidth / mw
         Canvas(
             Modifier.fillMaxSize()
-                .semantics { contentDescription = tr("Мапа України: області забарвлені за поточним типом відключень", "Карта Украины: области окрашены по текущему типу отключений") }
+                .semantics { contentDescription = tr("Мапа України: області забарвлені за поточним типом відключень", "Карта Украины: области окрашены по текущему типу отключений", "Map of Ukraine: oblasts coloured by the current outage type") }
                 .pointerInput(shapes) {
                     detectTapGestures { o ->
                         val x = (o.x / scale).toInt(); val y = (o.y / scale).toInt()
@@ -258,16 +258,16 @@ private fun RegionCard(r: RegionStatus, onCity: (() -> Unit)?) {
             Box(Modifier.size(14.dp).clip(RoundedCornerShape(4.dp)).background(r.type.color))
             Column(Modifier.weight(1f)) {
                 Text(r.name, style = Type.bodyBold, color = c.ink)
-                Text(if (r.hasData) r.type.title else tr("Немає даних", "Нет данных"), style = Type.small, color = c.muted)
+                Text(if (r.hasData) r.type.title else tr("Немає даних", "Нет данных", "No data"), style = Type.small, color = c.muted)
             }
             if (r.avgMinutes != null) Column(horizontalAlignment = Alignment.End) {
                 Text(formatShort(r.avgMinutes), style = Type.number.copy(fontSize = Type.section.fontSize * 1.1f), color = c.ink)
-                Text(tr("сьогодні в сер.", "сегодня в сред."), style = Type.caption, color = c.muted)
+                Text(tr("сьогодні в сер.", "сегодня в сред.", "today on average"), style = Type.caption, color = c.muted)
             }
         }
-        if (!r.hasData) Text(tr("Графіки цієї області ще не підключені або сайт обленерго недоступний. Ми додаємо джерела поступово.", "Графики этой области ещё не подключены или сайт облэнерго недоступен. Мы добавляем источники постепенно."), style = Type.small, color = c.ink2)
-        if (r.id in PartlyOccupied) Text(tr("Дані лише для підконтрольної Україні території.", "Данные только для подконтрольной Украине территории."), style = Type.small, color = c.ink2)
-        if (onCity != null) PrimaryButton(if (r.id == "zaporizhia") tr("Відкрити мапу будинків Запоріжжя", "Открыть карту домов Запорожья") else tr("Відкрити мапу будинків Києва", "Открыть карту домов Киева"), onCity, Modifier.fillMaxWidth())
+        if (!r.hasData) Text(tr("Графіки цієї області ще не підключені або сайт обленерго недоступний. Ми додаємо джерела поступово.", "Графики этой области ещё не подключены или сайт облэнерго недоступен. Мы добавляем источники постепенно.", "Schedules for this oblast are not connected yet or the oblenergo website is unavailable. We are adding sources gradually."), style = Type.small, color = c.ink2)
+        if (r.id in PartlyOccupied) Text(tr("Дані лише для підконтрольної Україні території.", "Данные только для подконтрольной Украине территории.", "Data only for territory controlled by Ukraine."), style = Type.small, color = c.ink2)
+        if (onCity != null) PrimaryButton(if (r.id == "zaporizhia") tr("Відкрити мапу будинків Запоріжжя", "Открыть карту домов Запорожья", "Open the Zaporizhzhia building map") else tr("Відкрити мапу будинків Києва", "Открыть карту домов Киева", "Open the Kyiv building map"), onCity, Modifier.fillMaxWidth())
     }
 }
 
@@ -469,7 +469,7 @@ fun CityMapScreen(
                 val pinColor = c.ink
                 Canvas(
                     Modifier.fillMaxSize()
-                        .semantics { contentDescription = tr("Мапа будинків міста", "Карта домов города") }
+                        .semantics { contentDescription = tr("Мапа будинків міста", "Карта домов города", "City building map") }
                         // Ключ — сама камера: жест пишет в её состояние, а не в захваченные переменные
                         // (раньше из-за этого после догрузки карты не работал сдвиг).
                         .pointerInput(camera) { mapGestures(camera, scope) { o -> onTap(o) } },
@@ -540,13 +540,13 @@ fun CityMapScreen(
                 // Верхние элементы управления.
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        FloatingSquare(Icons.AutoMirrored.Rounded.ArrowBack, tr("Назад до мапи України", "Назад к карте Украины"), onBack)
-                        SearchField(query, { query = it }, tr("Вулиця і будинок", "Улица и дом"), Modifier.weight(1f), elevated = true)
+                        FloatingSquare(Icons.AutoMirrored.Rounded.ArrowBack, tr("Назад до мапи України", "Назад к карте Украины", "Back to the map of Ukraine"), onBack)
+                        SearchField(query, { query = it }, tr("Вулиця і будинок", "Улица и дом", "Street and house"), Modifier.weight(1f), elevated = true)
                     }
                     if (addrIdx == null && query.isEmpty()) {
                         // Нет списков облэнерго «дом → очередь» (Київ): дома серые не по ошибке — объясняем.
                         Text(tr("Місто ${city.city}: переліків будинків за чергами поки немає, кольором позначені лише ваші адреси.",
-                            "Город ${city.city}: списков домов по очередям пока нет, цветом отмечены только ваши адреса."),
+                            "Город ${city.city}: списков домов по очередям пока нет, цветом отмечены только ваши адреса.", "${city.city}: there are no house lists by queue yet, only your addresses are coloured."),
                             style = Type.caption, color = c.ink2,
                             modifier = Modifier.shadow(6.dp, RoundedCornerShape(14.dp)).clip(RoundedCornerShape(14.dp)).background(c.surface).padding(horizontal = 12.dp, vertical = 8.dp))
                     }
@@ -567,16 +567,16 @@ fun CityMapScreen(
                     Modifier.align(Alignment.CenterEnd).padding(horizontal = 16.dp)
                         .shadow(10.dp, RoundedCornerShape(16.dp)).clip(RoundedCornerShape(16.dp)).background(c.surface),
                 ) {
-                    ZoomButton(Icons.Rounded.Add, tr("Наблизити", "Приблизить")) { camera.animateZoomBy(scope, 2f) }
+                    ZoomButton(Icons.Rounded.Add, tr("Наблизити", "Приблизить", "Zoom in")) { camera.animateZoomBy(scope, 2f) }
                     Box(Modifier.width(44.dp).height(1.dp).background(c.divider))
-                    ZoomButton(Icons.Rounded.Remove, tr("Віддалити", "Отдалить")) { camera.animateZoomBy(scope, 0.5f) }
+                    ZoomButton(Icons.Rounded.Remove, tr("Віддалити", "Отдалить", "Zoom out")) { camera.animateZoomBy(scope, 0.5f) }
                     Box(Modifier.width(44.dp).height(1.dp).background(c.divider))
-                    ZoomButton(Icons.Rounded.Home, tr("Мій дім", "Мой дом"), tint = c.accent) {
+                    ZoomButton(Icons.Rounded.Home, tr("Мій дім", "Мой дом", "My home"), tint = c.accent) {
                         mine.keys.firstOrNull()?.let { i -> val b = city.buildings[i]; picked = i; camera.flyTo(scope, b.cx, b.cy, max(camera.zoom, FocusDpPerMeter * density)) }
                     }
                 }
                 if (w.twoPane) MapLegend(Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 32.dp), repo.summary(city.region)?.mode)
-                Text(tr("© учасники OpenStreetMap", "© участники OpenStreetMap"), style = Type.tiny, color = c.muted,
+                Text(tr("© учасники OpenStreetMap", "© участники OpenStreetMap", "© OpenStreetMap contributors"), style = Type.tiny, color = c.muted,
                     modifier = Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = if (!w.twoPane && picked != null) 8.dp else if (w.useRail) 12.dp else BottomBarSpace + 4.dp))
             }
             if (w.twoPane) {
@@ -586,7 +586,7 @@ fun CityMapScreen(
                 ) {
                     pending?.let { a -> PendingPanel(a, addrIdx?.queuesFor(a), city, repo, now, placing, onPlace = { placing = true }, onCancel = { pending = null; placing = false }) }
                         ?: picked?.let { BuildingPanel(city.buildings[it], addrOf(it), s.houseAddr.containsKey(houseKey(city, city.buildings[it])), city, mine[it], queueKeys[it].takeIf { k -> k != "" && k != "crit" }?.split(','), addrIdx, repo, now, onMyHome, onArea, fromVisicom = addrOf(it) != null && addrOf(it) == visicomAddr[it], lookingUp = lookingUp == it) { a -> onSetAddress(houseKey(city, city.buildings[it]), a) } }
-                        ?: Text(tr("Натисніть на будинок, щоб побачити адресу і чергу. Колір — чи є зараз світло за графіком.", "Нажмите на дом, чтобы увидеть адрес и очередь. Цвет — есть ли сейчас свет по графику."), style = Type.body, color = c.ink2)
+                        ?: Text(tr("Натисніть на будинок, щоб побачити адресу і чергу. Колір — чи є зараз світло за графіком.", "Нажмите на дом, чтобы увидеть адрес и очередь. Цвет — есть ли сейчас свет по графику.", "Tap a building to see its address and queue. The colour shows whether there is power now according to the schedule."), style = Type.body, color = c.ink2)
                 }
             }
         }
@@ -629,28 +629,28 @@ private fun PendingPanel(
             Text(address, style = Type.h2, color = c.ink)
             Text(when {
                 queues == null -> city.city
-                queues.size == 1 -> tr("Черга ${queues[0]}", "Очередь ${queues[0]}")
-                else -> tr("Під'їзди в різних чергах: ${queues.joinToString(", ")}", "Подъезды в разных очередях: ${queues.joinToString(", ")}")
+                queues.size == 1 -> tr("Черга ${queues[0]}", "Очередь ${queues[0]}", "Queue ${queues[0]}")
+                else -> tr("Під'їзди в різних чергах: ${queues.joinToString(", ")}", "Подъезды в разных очередях: ${queues.joinToString(", ")}", "Entrances in different queues: ${queues.joinToString(", ")}")
             }, style = Type.small, color = c.muted)
         }
         if (queues != null) { val (col, label) = houseLook(repo, city.region, queues, now); Pill(label, bg = c.surface2, fg = c.ink, border = null, dot = col) }
     }
     if (placing) {
-        Text(tr("Натисніть на свій будинок на мапі.", "Нажмите на свой дом на карте."), style = Type.bodyBold, color = c.accent)
-        Text(tr("Скасувати", "Отмена"), style = Type.smallBold, color = c.muted, modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onCancel).padding(vertical = 8.dp))
+        Text(tr("Натисніть на свій будинок на мапі.", "Нажмите на свой дом на карте.", "Tap your building on the map."), style = Type.bodyBold, color = c.accent)
+        Text(tr("Скасувати", "Отмена", "Cancel"), style = Type.smallBold, color = c.muted, modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onCancel).padding(vertical = 8.dp))
     } else {
-        Text(tr("Цей будинок ще не позначений на мапі. Знайдіть його і позначте — він з'явиться і в інших.", "Этот дом ещё не отмечен на карте. Найдите его и отметьте — он появится и у других."), style = Type.small, color = c.ink2)
-        PrimaryButton(tr("Вказати мій дім на мапі", "Указать мой дом на карте"), onPlace, Modifier.fillMaxWidth())
+        Text(tr("Цей будинок ще не позначений на мапі. Знайдіть його і позначте — він з'явиться і в інших.", "Этот дом ещё не отмечен на карте. Найдите его и отметьте — он появится и у других.", "This building is not marked on the map yet. Find it and mark it, and others will see it too."), style = Type.small, color = c.ink2)
+        PrimaryButton(tr("Вказати мій дім на мапі", "Указать мой дом на карте", "Mark my building on the map"), onPlace, Modifier.fillMaxWidth())
     }
 }
 
 private fun houseLook(repo: OutageRepository, region: String, queues: List<String>, now: LocalDateTime): Pair<Color, String> {
     val types = queues.map { repo.queueOffNow(region, it, now) }
     return when {
-        types.all { it == OutageType.NoData } -> Status.NoData to tr("Немає графіка", "Нет графика")
-        types.all { it == OutageType.None } -> Status.Green to tr("Світло є", "Свет есть")
-        types.none { it == OutageType.None || it == OutageType.NoData } -> types.first().color to tr("Світла немає", "Света нет")
-        else -> Status.Maybe to tr("Частково", "Частично")
+        types.all { it == OutageType.NoData } -> Status.NoData to tr("Немає графіка", "Нет графика", "No schedule")
+        types.all { it == OutageType.None } -> Status.Green to tr("Світло є", "Свет есть", "Power on")
+        types.none { it == OutageType.None || it == OutageType.NoData } -> types.first().color to tr("Світла немає", "Света нет", "No power")
+        else -> Status.Maybe to tr("Частково", "Частично", "Partly")
     }
 }
 
@@ -671,17 +671,17 @@ private fun BuildingPanel(
     val qs = mine?.let { listOf(it.queue) } ?: queues
     Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(address ?: if (lookingUp) tr("Шукаємо адресу…", "Ищем адрес…") else tr("Адреса невідома", "Адрес неизвестен"), style = Type.h2, color = c.ink)
+            Text(address ?: if (lookingUp) tr("Шукаємо адресу…", "Ищем адрес…", "Looking up the address…") else tr("Адреса невідома", "Адрес неизвестен", "Address unknown"), style = Type.h2, color = c.ink)
             // Подпись Visicom на карте пока убрана (Роман решит, где её показывать); в «Ще» она осталась.
             if (false && fromVisicom) Text(Visicom.Attribution, style = Type.caption, color = c.muted, modifier = Modifier.clickable {
                 runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(Visicom.Site)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
             })
             Text(
                 when {
-                    b.critical -> tr("Об'єкт критичної інфраструктури", "Объект критической инфраструктуры")
-                    mine != null -> tr("${mine.labelName} · черга ${mine.queue}", "${mine.labelName} · очередь ${mine.queue}")
-                    qs != null && qs.size == 1 -> tr("Черга ${qs[0]}", "Очередь ${qs[0]}")
-                    qs != null -> tr("Під'їзди в різних чергах: ${qs.joinToString(", ")}", "Подъезды в разных очередях: ${qs.joinToString(", ")}")
+                    b.critical -> tr("Об'єкт критичної інфраструктури", "Объект критической инфраструктуры", "Critical infrastructure facility")
+                    mine != null -> tr("${mine.labelName} · черга ${mine.queue}", "${mine.labelName} · очередь ${mine.queue}", "${mine.labelName} · queue ${mine.queue}")
+                    qs != null && qs.size == 1 -> tr("Черга ${qs[0]}", "Очередь ${qs[0]}", "Queue ${qs[0]}")
+                    qs != null -> tr("Під'їзди в різних чергах: ${qs.joinToString(", ")}", "Подъезды в разных очередях: ${qs.joinToString(", ")}", "Entrances in different queues: ${qs.joinToString(", ")}")
                     else -> city.city
                 },
                 style = Type.small, color = c.muted,
@@ -697,35 +697,35 @@ private fun BuildingPanel(
             val st = repo.now(city.region, qs[0], now)
             val today = repo.schedule(city.region, qs[0], now.toLocalDate())
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MiniStat(if (st.lightOn == true) tr("Вимкнуть", "Отключат") else tr("Увімкнуть", "Включат"), st.nextChange?.let { tr("о ${it.hm()}", "в ${it.hm()}") } ?: "—", Modifier.weight(1f))
-                MiniStat(tr("Сьогодні без світла", "Сегодня без света"), if (today.known) formatDuration(today.offMinutes.toLong()) else "—", Modifier.weight(1f), onArea)
+                MiniStat(if (st.lightOn == true) tr("Вимкнуть", "Отключат", "Off") else tr("Увімкнуть", "Включат", "On"), st.nextChange?.let { tr("о ${it.hm()}", "в ${it.hm()}", "at ${it.hm()}") } ?: "—", Modifier.weight(1f))
+                MiniStat(tr("Сьогодні без світла", "Сегодня без света", "No power today"), if (today.known) formatDuration(today.offMinutes.toLong()) else "—", Modifier.weight(1f), onArea)
             }
         }
         if (mine == null) {
-            Text(tr("Черга — з переліків адрес ${addrIdx?.title?.substringBefore(':') ?: "обленерго"}.", "Очередь — из списков адресов ${addrIdx?.title?.substringBefore(':') ?: "облэнерго"}."), style = Type.caption, color = c.muted)
-            if (address != null) PrimaryButton(tr("Це мій дім", "Это мой дом"), { onMyHome(address, city, qs.singleOrNull()) }, Modifier.fillMaxWidth())
+            Text(tr("Черга — з переліків адрес ${addrIdx?.title?.substringBefore(':') ?: "обленерго"}.", "Очередь — из списков адресов ${addrIdx?.title?.substringBefore(':') ?: "облэнерго"}.", "Queue from the address lists of ${addrIdx?.title?.substringBefore(':') ?: "the oblenergo"}."), style = Type.caption, color = c.muted)
+            if (address != null) PrimaryButton(tr("Це мій дім", "Это мой дом", "This is my building"), { onMyHome(address, city, qs.singleOrNull()) }, Modifier.fillMaxWidth())
             if (userSet) UserAddressNote({ picking = true }, { onSetAddress(null) })
             else if (addrIdx != null) FixAddressLink { picking = true }
         }
         return
     }
     if (b.critical) {
-        Text(tr("Такі будівлі зазвичай не відключають за графіком.", "Такие здания обычно не отключают по графику."), style = Type.small, color = c.ink2)
+        Text(tr("Такі будівлі зазвичай не відключають за графіком.", "Такие здания обычно не отключают по графику.", "Such buildings are usually not switched off by schedule."), style = Type.small, color = c.ink2)
         return
     }
     Text(
         when {
-            address == null && lookingUp && !ua.svetlo.monitor.BuildConfig.OWN_DATA -> tr("Шукаємо адресу цього будинку у Visicom…", "Ищем адрес этого дома в Visicom…")
-            address == null && !Visicom.enabled -> tr("У відкритих картах для цього будинку немає адреси, тому чергу не показуємо.", "В открытых картах у этого дома нет адреса, поэтому очередь не показываем.")
-            address == null && !ua.svetlo.monitor.BuildConfig.OWN_DATA -> tr("Для цього будинку немає точної адреси ні у відкритих картах, ні у Visicom, тому чергу не показуємо.", "Для этого дома нет точного адреса ни в открытых картах, ни в Visicom, поэтому очередь не показываем.")
-            addrIdx == null -> tr("Для цього міста ще немає переліку адрес за чергами. Свою чергу можна дізнатися на сайті оператора.", "Для этого города ещё нет списка адресов по очередям. Свою очередь можно узнать на сайте оператора.")
-            else -> tr("Цієї адреси немає в переліках обленерго для населення. Свою чергу можна уточнити на сайті оператора.", "Этого адреса нет в списках облэнерго для населения. Свою очередь можно уточнить на сайте оператора.")
+            address == null && lookingUp && !ua.svetlo.monitor.BuildConfig.OWN_DATA -> tr("Шукаємо адресу цього будинку у Visicom…", "Ищем адрес этого дома в Visicom…", "Looking up this building's address in Visicom…")
+            address == null && !Visicom.enabled -> tr("У відкритих картах для цього будинку немає адреси, тому чергу не показуємо.", "В открытых картах у этого дома нет адреса, поэтому очередь не показываем.", "This building has no address in open maps, so we do not show its queue.")
+            address == null && !ua.svetlo.monitor.BuildConfig.OWN_DATA -> tr("Для цього будинку немає точної адреси ні у відкритих картах, ні у Visicom, тому чергу не показуємо.", "Для этого дома нет точного адреса ни в открытых картах, ни в Visicom, поэтому очередь не показываем.", "There is no exact address for this building in open maps or in Visicom, so we do not show its queue.")
+            addrIdx == null -> tr("Для цього міста ще немає переліку адрес за чергами. Свою чергу можна дізнатися на сайті оператора.", "Для этого города ещё нет списка адресов по очередям. Свою очередь можно узнать на сайте оператора.", "There is no address list by queue for this city yet. You can find your queue on the operator's website.")
+            else -> tr("Цієї адреси немає в переліках обленерго для населення. Свою чергу можна уточнити на сайті оператора.", "Этого адреса нет в списках облэнерго для населения. Свою очередь можно уточнить на сайте оператора.", "This address is not in the oblenergo lists for households. You can check your queue on the operator's website.")
         }, style = Type.small, color = c.ink2,
     )
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (address != null) PrimaryButton(tr("Це мій дім", "Это мой дом"), { onMyHome(address, city, null) }, Modifier.weight(1f))
+        if (address != null) PrimaryButton(tr("Це мій дім", "Это мой дом", "This is my building"), { onMyHome(address, city, null) }, Modifier.weight(1f))
         LookupUrls[city.region]?.let { url ->
-            PrimaryButton(tr("Дізнатися чергу", "Узнать очередь"), {
+            PrimaryButton(tr("Дізнатися чергу", "Узнать очередь", "Find out the queue"), {
                 runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
             }, Modifier.weight(1f), outlined = true)
         }
@@ -733,7 +733,7 @@ private fun BuildingPanel(
     if (addrIdx != null) {
         if (userSet) UserAddressNote({ picking = true }, { onSetAddress(null) })
         else if (address != null) FixAddressLink { picking = true }
-        else Text(tr("Знаєте адресу цього будинку? Вкажіть її", "Знаете адрес этого дома? Укажите его"), style = Type.smallBold, color = c.accent,
+        else Text(tr("Знаєте адресу цього будинку? Вкажіть її", "Знаете адрес этого дома? Укажите его", "Know this building's address? Add it"), style = Type.smallBold, color = c.accent,
             modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { picking = true }.padding(vertical = 8.dp))
     }
 }
@@ -741,7 +741,7 @@ private fun BuildingPanel(
 /** Житель видит у своего дома не тот номер (14 вместо 14А) — выбирает правильный из списка облэнерго. */
 @Composable
 private fun FixAddressLink(onClick: () -> Unit) {
-    Text(tr("Адреса неправильна? Виправити", "Адрес неправильный? Исправить"), style = Type.smallBold, color = Svetlo.colors.accent,
+    Text(tr("Адреса неправильна? Виправити", "Адрес неправильный? Исправить", "Wrong address? Fix it"), style = Type.smallBold, color = Svetlo.colors.accent,
         modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick).padding(vertical = 8.dp))
 }
 
@@ -751,25 +751,25 @@ private fun houseKey(city: CityMap, b: Building) = "${city.id}:${b.cx.toInt()}:$
 private fun UserAddressNote(onChange: () -> Unit, onRemove: () -> Unit) {
     val c = Svetlo.colors
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(tr("Адресу вказали ви", "Адрес указали вы"), style = Type.caption, color = c.muted, modifier = Modifier.weight(1f))
-        Text(tr("Змінити", "Изменить"), style = Type.smallBold, color = c.accent, modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onChange).padding(8.dp))
-        Text(tr("Прибрати", "Убрать"), style = Type.smallBold, color = c.muted, modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onRemove).padding(8.dp))
+        Text(tr("Адресу вказали ви", "Адрес указали вы", "You set this address"), style = Type.caption, color = c.muted, modifier = Modifier.weight(1f))
+        Text(tr("Змінити", "Изменить", "Change"), style = Type.smallBold, color = c.accent, modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onChange).padding(8.dp))
+        Text(tr("Прибрати", "Убрать", "Remove"), style = Type.smallBold, color = c.muted, modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onRemove).padding(8.dp))
     }
 }
 
 /** Выбор адреса дома из официального списка облэнерго: улица, потом номер. Ничего вписать «от себя» нельзя. */
 @Composable
-internal fun HouseAddressPicker(idx: ua.svetlo.monitor.data.AddressIndex, current: String? = null, cancelLabel: String = tr("Скасувати", "Отмена"), onCancel: () -> Unit, onPick: (String) -> Unit) {
+internal fun HouseAddressPicker(idx: ua.svetlo.monitor.data.AddressIndex, current: String? = null, cancelLabel: String = tr("Скасувати", "Отмена", "Cancel"), onCancel: () -> Unit, onPick: (String) -> Unit) {
     val c = Svetlo.colors
     var street by remember { mutableStateOf(idx.streetOf(current)) }
     var q by remember { mutableStateOf("") }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(if (street == null) tr("Вулиця будинку", "Улица дома") else street!!.second, style = Type.h2, color = c.ink, modifier = Modifier.weight(1f))
+        Text(if (street == null) tr("Вулиця будинку", "Улица дома", "Building's street") else street!!.second, style = Type.h2, color = c.ink, modifier = Modifier.weight(1f))
         Text(cancelLabel, style = Type.smallBold, color = c.muted, modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onCancel).padding(8.dp))
     }
     val st = street
     if (st == null) {
-        SearchField(q, { q = it }, if (idx.places) tr("Населений пункт і вулиця", "Населённый пункт и улица") else tr("Почніть вводити назву вулиці", "Начните вводить название улицы"))
+        SearchField(q, { q = it }, if (idx.places) tr("Населений пункт і вулиця", "Населённый пункт и улица", "Town and street") else tr("Почніть вводити назву вулиці", "Начните вводить название улицы", "Start typing the street name"))
         // «хлібна 47», «вул. Хлібна, 47» — сразу готовые адреса; «хлібна» — улицы.
         val houses = remember(q) { if (q.any { it.isDigit() }) idx.search(q, limit = 6) else emptyList() }
         val found = remember(q) {
@@ -784,17 +784,17 @@ internal fun HouseAddressPicker(idx: ua.svetlo.monitor.data.AddressIndex, curren
             Text(s.second, style = Type.bodyBold, color = c.ink, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { street = s; q = "" }.padding(horizontal = 4.dp, vertical = 12.dp))
         }
         if (q.trim().length >= 2 && houses.isEmpty() && found.isEmpty()) {
-            Text(tr("Нічого не знайдено в переліку обленерго", "Ничего не найдено в списке облэнерго"), style = Type.small, color = c.ink2)
+            Text(tr("Нічого не знайдено в переліку обленерго", "Ничего не найдено в списке облэнерго", "Nothing found in the oblenergo list"), style = Type.small, color = c.ink2)
         }
-        Text(tr("Вулиці — з переліку обленерго. Якщо вашої немає, будинок не входить у графіки для населення.", "Улицы — из списка облэнерго. Если вашей нет, дом не входит в графики для населения."), style = Type.caption, color = c.muted)
+        Text(tr("Вулиці — з переліку обленерго. Якщо вашої немає, будинок не входить у графіки для населення.", "Улицы — из списка облэнерго. Если вашей нет, дом не входит в графики для населения.", "Streets come from the oblenergo list. If yours is missing, the building is not in the household schedules."), style = Type.caption, color = c.muted)
     } else {
         idx.wholeStreet(st.first)?.let { qs ->
             // Улица в списке обленерго без номеров домов — в подочереди вся улица.
             Box(Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedCornerShape(12.dp)).background(c.surface2).clickable { onPick(st.second) }.padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
-                Text(tr("Уся вулиця · черга ${qs.joinToString(", ")}", "Вся улица · очередь ${qs.joinToString(", ")}"), style = Type.bodyBold, color = c.ink)
+                Text(tr("Уся вулиця · черга ${qs.joinToString(", ")}", "Вся улица · очередь ${qs.joinToString(", ")}", "Whole street · queue ${qs.joinToString(", ")}"), style = Type.bodyBold, color = c.ink)
             }
         }
-        if (idx.houses(st.first).isNotEmpty()) Text(tr("Оберіть номер будинку", "Выберите номер дома"), style = Type.small, color = c.ink2)
+        if (idx.houses(st.first).isNotEmpty()) Text(tr("Оберіть номер будинку", "Выберите номер дома", "Choose the house number"), style = Type.small, color = c.ink2)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
             idx.houses(st.first).forEach { h ->
                 Box(Modifier.heightIn(min = 40.dp).widthIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).background(c.surface2).clickable { onPick("${st.second}, $h") }.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
@@ -802,7 +802,7 @@ internal fun HouseAddressPicker(idx: ua.svetlo.monitor.data.AddressIndex, curren
                 }
             }
         }
-        Text(tr("Інша вулиця", "Другая улица"), style = Type.smallBold, color = c.accent, modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { street = null }.padding(vertical = 8.dp))
+        Text(tr("Інша вулиця", "Другая улица", "Another street"), style = Type.smallBold, color = c.accent, modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { street = null }.padding(vertical = 8.dp))
     }
 }
 
@@ -831,14 +831,14 @@ private fun MapLegend(modifier: Modifier = Modifier, mode: ua.svetlo.monitor.dat
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         if (emergency || blackout) {
-            Text(if (blackout) tr("Блекаут: графіки не діють", "Блэкаут: графики не действуют") else tr("Аварійні: графік може не діяти", "Аварийные: график может не действовать"),
+            Text(if (blackout) tr("Блекаут: графіки не діють", "Блэкаут: графики не действуют", "Blackout: schedules do not apply") else tr("Аварійні: графік може не діяти", "Аварийные: график может не действовать", "Emergency: the schedule may not apply"),
                 style = Type.caption.copy(fontWeight = FontWeight.Bold), color = c.redInk, maxLines = 1)
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            if (!blackout) LegendItem(Status.Green, tr("світло є", "свет есть"))
-            LegendItem(if (emergency) Status.Red else if (blackout) Status.Black else Status.Yellow, tr("немає", "нет"))
-            if (!blackout) LegendItem(Status.Maybe, tr("частково", "частично"))
-            LegendItem(if (c.dark) Color(0xFF3A3E48) else Color(0xFFD3D0C6), tr("невідомо", "неизвестно"))
+            if (!blackout) LegendItem(Status.Green, tr("світло є", "свет есть", "power on"))
+            LegendItem(if (emergency) Status.Red else if (blackout) Status.Black else Status.Yellow, tr("немає", "нет", "none"))
+            if (!blackout) LegendItem(Status.Maybe, tr("частково", "частично", "partly"))
+            LegendItem(if (c.dark) Color(0xFF3A3E48) else Color(0xFFD3D0C6), tr("невідомо", "неизвестно", "unknown"))
         }
     }
 }

@@ -129,13 +129,13 @@ fun HomeScreen(
     val status: @Composable () -> Unit = { StatusCard(state, now, supported, s.selected.queue) }
     val todayCard: @Composable () -> Unit = {
         SCard(onClick = onDetail) {
-            SectionHeader(tr("Сьогодні за графіком", "Сегодня по графику"), tr("Детально", "Подробно"), onDetail)
+            SectionHeader(tr("Сьогодні за графіком", "Сегодня по графику", "Today's schedule"), tr("Детально", "Подробно", "Details"), onDetail)
             val frac = (now.hour * 60 + now.minute) / 1440f
             if (state.schedulesSuspended) {
-                Text(tr("Діють аварійні відключення: графік може не діяти, світло можуть вимкнути й поза ним.", "Действуют аварийные отключения: график может не действовать, свет могут выключить и вне его."), style = Type.small, color = Svetlo.colors.redInk)
+                Text(tr("Діють аварійні відключення: графік може не діяти, світло можуть вимкнути й поза ним.", "Действуют аварийные отключения: график может не действовать, свет могут выключить и вне его.", "Emergency outages are in effect: the schedule may not apply, power may be cut outside it."), style = Type.small, color = Svetlo.colors.redInk)
             }
             if (!today.known) {
-                Text(tr("Графік на сьогодні ще не опубліковано.", "График на сегодня ещё не опубликован."), style = Type.small, color = Svetlo.colors.ink2)
+                Text(tr("Графік на сьогодні ще не опубліковано.", "График на сегодня ещё не опубликован.", "Today's schedule has not been published yet."), style = Type.small, color = Svetlo.colors.ink2)
             }
             DayBar(today.slots, nowFraction = frac, override = if ((state.schedulesSuspended && state.lightOn == null) || !today.known) Svetlo.colors.track else null, offColor = offColor)
             HourLabels()
@@ -146,13 +146,13 @@ fun HomeScreen(
     }
     val stats: @Composable () -> Unit = {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            StatTile(tr("Без світла сьогодні", "Без света сегодня"), formatDuration(today.offMinutes.toLong()),
-                if (today.maybeMinutes > 0) tr("+ ${formatDuration(today.maybeMinutes.toLong())} можливо", "+ ${formatDuration(today.maybeMinutes.toLong())} возможно") else null, modifier = Modifier.weight(1f))
+            StatTile(tr("Без світла сьогодні", "Без света сегодня", "Without power today"), formatDuration(today.offMinutes.toLong()),
+                if (today.maybeMinutes > 0) tr("+ ${formatDuration(today.maybeMinutes.toLong())} можливо", "+ ${formatDuration(today.maybeMinutes.toLong())} возможно", "+ ${formatDuration(today.maybeMinutes.toLong())} possible") else null, modifier = Modifier.weight(1f))
             if (tomorrow.known && !tomorrow.forecast) {
-                StatTile(tr("Завтра без світла", "Завтра без света"), formatDuration(tomorrow.offMinutes.toLong()),
-                    if (tomorrow.maybeMinutes > 0) tr("+ ${formatDuration(tomorrow.maybeMinutes.toLong())} можливо", "+ ${formatDuration(tomorrow.maybeMinutes.toLong())} возможно") else null, modifier = Modifier.weight(1f), onClick = onSchedule)
+                StatTile(tr("Завтра без світла", "Завтра без света", "Without power tomorrow"), formatDuration(tomorrow.offMinutes.toLong()),
+                    if (tomorrow.maybeMinutes > 0) tr("+ ${formatDuration(tomorrow.maybeMinutes.toLong())} можливо", "+ ${formatDuration(tomorrow.maybeMinutes.toLong())} возможно", "+ ${formatDuration(tomorrow.maybeMinutes.toLong())} possible") else null, modifier = Modifier.weight(1f), onClick = onSchedule)
             } else {
-                StatTile(tr("Завтра", "Завтра"), "—", tr("графік ще не опубліковано", "график ещё не опубликован"), modifier = Modifier.weight(1f), onClick = onSchedule)
+                StatTile(tr("Завтра", "Завтра", "Tomorrow"), "—", tr("графік ще не опубліковано", "график ещё не опубликован", "schedule not published yet"), modifier = Modifier.weight(1f), onClick = onSchedule)
             }
         }
     }
@@ -160,11 +160,11 @@ fun HomeScreen(
         val att = state.attention
         if (state.schedulesSuspended || !att.isNullOrBlank()) {
             SCard(color = if (state.schedulesSuspended) Svetlo.colors.redSoft else Svetlo.colors.surface) {
-                Text(if (state.schedulesSuspended) tr("Чому графік може не діяти?", "Почему график может не действовать?") else tr("Повідомлення оператора", "Сообщение оператора"),
+                Text(if (state.schedulesSuspended) tr("Чому графік може не діяти?", "Почему график может не действовать?", "Why may the schedule not apply?") else tr("Повідомлення оператора", "Сообщение оператора", "Operator's message"),
                     style = Type.section, color = Svetlo.colors.ink, modifier = Modifier.semantics { heading() })
-                Text(att ?: tr("Оператор оголосив аварійні відключення. Поки вони діють, світло можуть вимикати поза графіком черги.", "Оператор объявил аварийные отключения. Пока они действуют, свет могут выключать вне графика очереди."),
+                Text(att ?: tr("Оператор оголосив аварійні відключення. Поки вони діють, світло можуть вимикати поза графіком черги.", "Оператор объявил аварийные отключения. Пока они действуют, свет могут выключать вне графика очереди.", "The operator announced emergency outages. While they are in effect, power may be cut outside your queue's schedule."),
                     style = Type.small.copy(lineHeight = 21.sp), color = Svetlo.colors.ink2)
-                Text(tr("Джерело: ${state.operator ?: "обленерго"}", "Источник: ${state.operator ?: "облэнерго"}"), style = Type.caption, color = Svetlo.colors.muted,
+                Text(tr("Джерело: ${state.operator ?: "обленерго"}", "Источник: ${state.operator ?: "облэнерго"}", "Source: ${state.operator ?: "oblenergo"}"), style = Type.caption, color = Svetlo.colors.muted,
                     modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onSources).padding(vertical = 4.dp))
             }
         }
@@ -202,7 +202,7 @@ private fun HomeHeader(s: Settings, now: LocalDateTime, onAddresses: () -> Unit,
         Column(Modifier.weight(1f)) {
             Text("${now.dayOfWeek.ruLong()}, ${now.toLocalDate().ruDayMonth()}", style = Type.small.copy(fontWeight = FontWeight.SemiBold), color = c.muted)
             Row(
-                Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClickLabel = tr("Змінити адресу", "Сменить адрес"), onClick = onAddresses).heightIn(min = 44.dp),
+                Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClickLabel = tr("Змінити адресу", "Сменить адрес", "Change address"), onClick = onAddresses).heightIn(min = 44.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(listOf(s.selected.labelName, s.selected.street.shortStreet()).filter { it.isNotBlank() }.joinToString(" · "), style = Type.h2, color = c.ink, maxLines = 2, modifier = Modifier.weight(1f, fill = false))
@@ -211,7 +211,7 @@ private fun HomeHeader(s: Settings, now: LocalDateTime, onAddresses: () -> Unit,
         }
         // Красная точка — только когда уведомления выключены в телефоне (есть что исправить).
         val ctx = androidx.compose.ui.platform.LocalContext.current
-        SquareButton(Icons.Rounded.NotificationsNone, tr("Сповіщення", "Уведомления"), onNotif, size = 48.dp, badge = !ua.svetlo.monitor.notify.Notifications.allowed(ctx))
+        SquareButton(Icons.Rounded.NotificationsNone, tr("Сповіщення", "Уведомления", "Notifications"), onNotif, size = 48.dp, badge = !ua.svetlo.monitor.notify.Notifications.allowed(ctx))
     }
 }
 
@@ -239,14 +239,14 @@ private fun AddressChips(s: Settings, onSelect: (String) -> Unit) {
 private fun StatusChips(s: Settings, state: NowState, onRefresh: () -> Unit) {
     val c = Svetlo.colors
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Pill(tr("Черга ${s.selected.queue}", "Очередь ${s.selected.queue}"))
+        Pill(tr("Черга ${s.selected.queue}", "Очередь ${s.selected.queue}", "Queue ${s.selected.queue}"))
         Pill(s.selected.cityName, icon = Icons.Rounded.LocationOn, fg = c.ink2)
         if (state.schedulesSuspended) {
-            Pill(if (state.lightOn != null) tr("Графік може не діяти", "График может не действовать") else tr("Графіки не діють", "Графики не действуют"), bg = c.redSoft, fg = c.redInk, border = null, dot = Status.Red, blink = true)
+            Pill(if (state.lightOn != null) tr("Графік може не діяти", "График может не действовать", "The schedule may not apply") else tr("Графіки не діють", "Графики не действуют", "Schedules do not apply"), bg = c.redSoft, fg = c.redInk, border = null, dot = Status.Red, blink = true)
         }
         run {
-            Text(tr("оновлено ", "обновлено ") + ago(state.updatedAt), style = Type.caption, color = c.muted,
-                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = tr("Оновити", "Обновить"), onClick = onRefresh).padding(horizontal = 4.dp, vertical = 6.dp))
+            Text(tr("оновлено ", "обновлено ", "updated ") + ago(state.updatedAt), style = Type.caption, color = c.muted,
+                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = tr("Оновити", "Обновить", "Update"), onClick = onRefresh).padding(horizontal = 4.dp, vertical = 6.dp))
         }
     }
 }
@@ -265,13 +265,13 @@ private fun StatusCard(state: NowState, now: LocalDateTime, supported: Boolean, 
     }
     val title = when {
         state.regionOnly -> regionOnlyTitle(state)
-        state.type == OutageType.Blackout -> tr("Блекаут", "Блэкаут")
-        state.type == OutageType.Emergency && state.lightOn == true -> tr("За графіком світло є", "По графику свет есть")
-        state.type == OutageType.Emergency && state.lightOn == false -> tr("За графіком світла немає", "По графику света нет")
-        state.type == OutageType.Emergency -> tr("Аварійні відключення", "Аварийные отключения")
-        state.lightOn == null -> tr("Немає графіка", "Нет графика")
-        state.lightOn -> tr("Світло є", "Свет есть")
-        else -> tr("Світла немає", "Света нет")
+        state.type == OutageType.Blackout -> tr("Блекаут", "Блэкаут", "Blackout")
+        state.type == OutageType.Emergency && state.lightOn == true -> tr("За графіком світло є", "По графику свет есть", "Power on by schedule")
+        state.type == OutageType.Emergency && state.lightOn == false -> tr("За графіком світла немає", "По графику света нет", "No power by schedule")
+        state.type == OutageType.Emergency -> tr("Аварійні відключення", "Аварийные отключения", "Emergency outages")
+        state.lightOn == null -> tr("Немає графіка", "Нет графика", "No schedule")
+        state.lightOn -> tr("Світло є", "Свет есть", "Power on")
+        else -> tr("Світла немає", "Света нет", "No power")
     }
     SCard(Modifier.fillMaxWidth().animateContentSize(), radius = 28.dp, padding = PaddingValues(horizontal = 20.dp, vertical = 18.dp)) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -284,10 +284,10 @@ private fun StatusCard(state: NowState, now: LocalDateTime, supported: Boolean, 
                 state.schedulesSuspended -> EmergencyBlock(state, color)
                 state.regionOnly -> Text(regionOnlyNote(state), style = Type.body, color = c.ink2, textAlign = TextAlign.Center)
                 state.lightOn == null -> Text(
-                    if (!supported) tr("Для цієї області ми ще не збираємо графіки. Щойно джерело запрацює, статус з'явиться тут.", "Для этой области мы ещё не собираем графики. Как только источник заработает, статус появится здесь.")
-                    else tr("Оператор ще не опублікував графік для черги $queue на сьогодні.", "Оператор ещё не опубликовал график для очереди $queue на сегодня."),
+                    if (!supported) tr("Для цієї області ми ще не збираємо графіки. Щойно джерело запрацює, статус з'явиться тут.", "Для этой области мы ещё не собираем графики. Как только источник заработает, статус появится здесь.", "We do not collect schedules for this oblast yet. As soon as the source works, the status will appear here.")
+                    else tr("Оператор ще не опублікував графік для черги $queue на сьогодні.", "Оператор ещё не опубликовал график для очереди $queue на сегодня.", "The operator has not published today's schedule for queue $queue yet."),
                     style = Type.body, color = c.ink2, textAlign = TextAlign.Center)
-                state.type == OutageType.None -> Text(if (state.tomorrowKnown) tr("Відключень за графіком немає", "Отключений по графику нет") else tr("Сьогодні відключень більше немає. Графік на завтра ще не опубліковано.", "Сегодня отключений больше нет. График на завтра ещё не опубликован."), style = Type.body, color = c.ink2, textAlign = TextAlign.Center)
+                state.type == OutageType.None -> Text(if (state.tomorrowKnown) tr("Відключень за графіком немає", "Отключений по графику нет", "No scheduled outages") else tr("Сьогодні відключень більше немає. Графік на завтра ще не опубліковано.", "Сегодня отключений больше нет. График на завтра ещё не опубликован.", "No more outages today. Tomorrow's schedule has not been published yet."), style = Type.body, color = c.ink2, textAlign = TextAlign.Center)
                 else -> ScheduledBlock(state, now)
             }
             state.sourceNote?.let { Text(it, style = Type.caption, color = c.muted, textAlign = TextAlign.Center) }
@@ -302,15 +302,15 @@ private fun ScheduledBlock(state: NowState, now: LocalDateTime) {
         val next = state.nextChange
         if (next == null) {
             // Смена за пределами опубликованного графика: честно говорим, что время пока неизвестно.
-            Text(if (state.lightOn == true) tr("Відключень за графіком більше немає", "Отключений по графику больше нет")
-                else tr("Коли увімкнуть, поки невідомо: графік на завтра ще не опубліковано", "Когда включат, пока неизвестно: график на завтра ещё не опубликован"),
+            Text(if (state.lightOn == true) tr("Відключень за графіком більше немає", "Отключений по графику больше нет", "No more scheduled outages")
+                else tr("Коли увімкнуть, поки невідомо: графік на завтра ще не опубліковано", "Когда включат, пока неизвестно: график на завтра ещё не опубликован", "Unknown when power returns: tomorrow's schedule has not been published yet"),
                 style = Type.body, color = c.ink2, textAlign = TextAlign.Center)
         } else {
             Text(when {
-                state.lightOn == true && state.maybeNow -> tr("Зараз можливе відключення. За графіком вимкнуть через", "Сейчас возможно отключение. По графику выключат через")
-                state.lightOn == true && state.nextMaybe -> tr("Можливе відключення через", "Возможное отключение через")
-                state.lightOn == true -> tr("Наступне відключення через", "Следующее отключение через")
-                else -> tr("Світло увімкнуть через", "Свет включат через")
+                state.lightOn == true && state.maybeNow -> tr("Зараз можливе відключення. За графіком вимкнуть через", "Сейчас возможно отключение. По графику выключат через", "Possible outage now. Scheduled outage in")
+                state.lightOn == true && state.nextMaybe -> tr("Можливе відключення через", "Возможное отключение через", "Possible outage in")
+                state.lightOn == true -> tr("Наступне відключення через", "Следующее отключение через", "Next outage in")
+                else -> tr("Світло увімкнуть через", "Свет включат через", "Power back in")
             }, style = Type.body, color = c.ink2, textAlign = TextAlign.Center)
             Text(formatDuration(between(now, next)), style = Type.number, color = c.ink)
         }
@@ -319,8 +319,8 @@ private fun ScheduledBlock(state: NowState, now: LocalDateTime) {
     state.nextWindow?.let { (a, b) ->
         val end = if (b.toLocalDate() != a.toLocalDate() && b.toLocalTime() == java.time.LocalTime.MIDNIGHT && !state.tomorrowKnown) "…" else b.hm()
         val kind = when {
-            state.windowMaybe -> tr("можливо", "возможно")
-            state.schedulesSuspended -> tr("за графіком", "по графику")
+            state.windowMaybe -> tr("можливо", "возможно", "possible")
+            state.schedulesSuspended -> tr("за графіком", "по графику", "by schedule")
             else -> null
         }
         val (bg, fg, dot) = if (state.schedulesSuspended) Triple(c.redSoft, c.redInk, Status.Red) else Triple(c.yellowSoft, c.yellowInk, Status.Yellow)
@@ -336,15 +336,15 @@ internal fun earlyOnHint(state: NowState, now: LocalDateTime): String? {
     if (state.lightOn != false) return null
     val on = state.nextChange ?: return null
     val from = on.minusMinutes(ua.svetlo.monitor.data.EARLY_ON_MINUTES.toLong())
-    return if (!now.isBefore(from)) tr("Світло можуть дати вже зараз, до графіка", "Свет могут дать уже сейчас, раньше графика")
-    else tr("Світло можуть дати раніше: з ${from.hm()}", "Свет могут дать раньше: с ${from.hm()}")
+    return if (!now.isBefore(from)) tr("Світло можуть дати вже зараз, до графіка", "Свет могут дать уже сейчас, раньше графика", "Power may come back now, earlier than scheduled")
+    else tr("Світло можуть дати раніше: з ${from.hm()}", "Свет могут дать раньше: с ${from.hm()}", "Power may come back earlier: from ${from.hm()}")
 }
 
 /** Аварийные при известном графике: график показан, но может не действовать. */
 @Composable
 private fun EmergencyNote() {
     val c = Svetlo.colors
-    Pill(tr("Аварійні відключення · графік може не діяти", "Аварийные отключения · график может не действовать"), bg = c.redSoft, fg = c.redInk, border = null, dot = Status.Red, blink = true)
+    Pill(tr("Аварійні відключення · графік може не діяти", "Аварийные отключения · график может не действовать", "Emergency outages · the schedule may not apply"), bg = c.redSoft, fg = c.redInk, border = null, dot = Status.Red, blink = true)
 }
 
 @Composable
@@ -352,8 +352,8 @@ private fun EmergencyBlock(state: NowState, color: Color) {
     val c = Svetlo.colors
     val soft = if (state.type == OutageType.Blackout) c.blackSoft else c.redSoft
     val ink = if (state.type == OutageType.Blackout) c.ink else c.redInk
-    Pill(tr("Графіки не діють", "Графики не действуют"), bg = soft, fg = ink, border = null, dot = color, blink = true)
-    Text(tr("Світло можуть вимкнути або увімкнути в будь-який момент. Стежте за повідомленнями оператора.", "Свет могут выключить или включить в любой момент. Следите за сообщениями оператора."),
+    Pill(tr("Графіки не діють", "Графики не действуют", "Schedules do not apply"), bg = soft, fg = ink, border = null, dot = color, blink = true)
+    Text(tr("Світло можуть вимкнути або увімкнути в будь-який момент. Стежте за повідомленнями оператора.", "Свет могут выключить или включить в любой момент. Следите за сообщениями оператора.", "Power may go off or come back at any moment. Follow the operator's announcements."),
         style = Type.body, color = c.ink2, textAlign = TextAlign.Center)
 }
 
@@ -385,46 +385,46 @@ private fun LargeHome(s: Settings, state: NowState, now: LocalDateTime, onAddres
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Icon(if (state.lightOn == true) Bolt else BoltOff, null, tint = Color.White, modifier = Modifier.size(48.dp))
                 Text(when {
-                    state.lightOn == true -> tr("Світло є", "Свет есть")
-                    state.lightOn == false -> tr("Світла немає", "Света нет")
-                    state.type == OutageType.Blackout -> tr("Блекаут", "Блэкаут")
-                    state.type == OutageType.Emergency -> tr("Аварійні", "Аварийные")
+                    state.lightOn == true -> tr("Світло є", "Свет есть", "Power on")
+                    state.lightOn == false -> tr("Світла немає", "Света нет", "No power")
+                    state.type == OutageType.Blackout -> tr("Блекаут", "Блэкаут", "Blackout")
+                    state.type == OutageType.Emergency -> tr("Аварійні", "Аварийные", "Emergency")
                     state.regionOnly -> regionOnlyTitle(state)
-                    else -> tr("Немає графіка", "Нет графика")
+                    else -> tr("Немає графіка", "Нет графика", "No schedule")
                 }, style = Type.display.copy(fontSize = 40.sp, lineHeight = 44.sp, fontWeight = FontWeight.ExtraBold), color = Color.White)
             }
             val line1 = when {
-                state.lightOn == true && state.nextChange == null -> tr("Відключень за графіком більше немає", "Отключений по графику больше нет")
-                state.lightOn == false && state.nextChange == null -> tr("Коли увімкнуть, поки невідомо: графіка на завтра ще немає", "Когда включат, пока неизвестно: графика на завтра ещё нет")
-                state.lightOn == true && state.nextMaybe && !state.schedulesSuspended -> tr("Можливо вимкнуть о ${state.nextChange?.hm()}", "Возможно выключат в ${state.nextChange?.hm()}")
-                state.schedulesSuspended && state.lightOn != null -> (if (state.lightOn == true) tr("Вимкнуть о ${state.nextChange?.hm()}", "Выключат в ${state.nextChange?.hm()}") else tr("Увімкнуть о ${state.nextChange?.hm()}", "Включат в ${state.nextChange?.hm()}")) + tr(" за графіком · аварійні, графік може не діяти", " по графику · аварийные, график может не действовать")
-                state.schedulesSuspended -> tr("Графіки не діють. Світло можуть вимкнути або увімкнути будь-коли.", "Графики не действуют. Свет могут выключить или включить в любой момент.")
+                state.lightOn == true && state.nextChange == null -> tr("Відключень за графіком більше немає", "Отключений по графику больше нет", "No more scheduled outages")
+                state.lightOn == false && state.nextChange == null -> tr("Коли увімкнуть, поки невідомо: графіка на завтра ще немає", "Когда включат, пока неизвестно: графика на завтра ещё нет", "Unknown when power returns: there is no schedule for tomorrow yet")
+                state.lightOn == true && state.nextMaybe && !state.schedulesSuspended -> tr("Можливо вимкнуть о ${state.nextChange?.hm()}", "Возможно выключат в ${state.nextChange?.hm()}", "Possibly off at ${state.nextChange?.hm()}")
+                state.schedulesSuspended && state.lightOn != null -> (if (state.lightOn == true) tr("Вимкнуть о ${state.nextChange?.hm()}", "Выключат в ${state.nextChange?.hm()}", "Off at ${state.nextChange?.hm()}") else tr("Увімкнуть о ${state.nextChange?.hm()}", "Включат в ${state.nextChange?.hm()}", "On at ${state.nextChange?.hm()}")) + tr(" за графіком · аварійні, графік може не діяти", " по графику · аварийные, график может не действовать", " by schedule · emergency, the schedule may not apply")
+                state.schedulesSuspended -> tr("Графіки не діють. Світло можуть вимкнути або увімкнути будь-коли.", "Графики не действуют. Свет могут выключить или включить в любой момент.", "Schedules do not apply. Power may go off or come back at any moment.")
                 state.regionOnly -> regionOnlyNote(state)
-                state.lightOn == null -> tr("Оператор ще не опублікував графік на сьогодні", "Оператор ещё не опубликовал график на сегодня")
-                state.type == OutageType.None -> tr("Відключень немає", "Отключений нет")
-                state.lightOn == true -> tr("Вимкнуть о ${state.nextChange?.hm()}", "Выключат в ${state.nextChange?.hm()}")
-                else -> tr("Увімкнуть о ${state.nextChange?.hm()}", "Включат в ${state.nextChange?.hm()}")
+                state.lightOn == null -> tr("Оператор ще не опублікував графік на сьогодні", "Оператор ещё не опубликовал график на сегодня", "The operator has not published today's schedule yet")
+                state.type == OutageType.None -> tr("Відключень немає", "Отключений нет", "No outages")
+                state.lightOn == true -> tr("Вимкнуть о ${state.nextChange?.hm()}", "Выключат в ${state.nextChange?.hm()}", "Off at ${state.nextChange?.hm()}")
+                else -> tr("Увімкнуть о ${state.nextChange?.hm()}", "Включат в ${state.nextChange?.hm()}", "On at ${state.nextChange?.hm()}")
             }
             Text(line1, style = Type.h2.copy(fontSize = 26.sp, lineHeight = 32.sp), color = Color.White)
             earlyOnHint(state, now)?.let { Text(it, style = Type.bodyBold.copy(fontSize = 20.sp, lineHeight = 26.sp), color = Color.White) }
             state.nextChange?.let {
-                Text(tr("Через ${formatDuration(between(now, it))}", "Через ${formatDuration(between(now, it))}"), style = Type.bodyBold.copy(fontSize = 22.sp, lineHeight = 28.sp), color = Color.White)
+                Text(tr("Через ${formatDuration(between(now, it))}", "Через ${formatDuration(between(now, it))}", "In ${formatDuration(between(now, it))}"), style = Type.bodyBold.copy(fontSize = 22.sp, lineHeight = 28.sp), color = Color.White)
             }
         }
         state.nextWindow?.takeIf { !state.schedulesSuspended || state.lightOn != null }?.let { (a, b) ->
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).border(3.dp, c.ink, RoundedCornerShape(28.dp)).padding(22.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 val openEnd = state.nextChange == null && state.lightOn == false
                 Text(when {
-                    state.lightOn != true -> tr("Зараз без світла", "Сейчас без света")
-                    state.windowMaybe -> tr("Можливо не буде світла", "Возможно не будет света")
-                    else -> tr("Світла не буде", "Света не будет")
+                    state.lightOn != true -> tr("Зараз без світла", "Сейчас без света", "No power now")
+                    state.windowMaybe -> tr("Можливо не буде світла", "Возможно не будет света", "Possibly no power")
+                    else -> tr("Світла не буде", "Света не будет", "No power")
                 }, style = Type.bodyBold.copy(fontSize = 20.sp), color = c.ink)
                 Text(if (openEnd) "${a.hm()} — …" else "${a.hm()} — ${b.hm()}", style = Type.bigNumber.copy(fontSize = 34.sp), color = c.ink)
-                if (!openEnd) Text(tr("Увімкнуть о ${b.hm()}", "Включат в ${b.hm()}"), style = Type.bodyBold.copy(fontSize = 18.sp), color = c.ink2)
+                if (!openEnd) Text(tr("Увімкнуть о ${b.hm()}", "Включат в ${b.hm()}", "On at ${b.hm()}"), style = Type.bodyBold.copy(fontSize = 18.sp), color = c.ink2)
             }
         }
-        PrimaryButton(tr("Графік по годинах", "График по часам"), onDetail, Modifier.fillMaxWidth().heightIn(min = 72.dp), outlined = true)
-        PrimaryButton(tr("Графік на завтра", "График на завтра"), onSchedule, Modifier.fillMaxWidth().heightIn(min = 72.dp), outlined = true)
+        PrimaryButton(tr("Графік по годинах", "График по часам", "Hourly schedule"), onDetail, Modifier.fillMaxWidth().heightIn(min = 72.dp), outlined = true)
+        PrimaryButton(tr("Графік на завтра", "График на завтра", "Tomorrow's schedule"), onSchedule, Modifier.fillMaxWidth().heightIn(min = 72.dp), outlined = true)
         backup()
     }
 }
@@ -432,17 +432,17 @@ private fun LargeHome(s: Settings, state: NowState, now: LocalDateTime, onAddres
 
 /** Заголовок для области, где известен только режим (график по очередям оператор публикует картинкой). */
 fun regionOnlyTitle(state: NowState): String = when (state.type) {
-    OutageType.Stabilization -> tr("Діють графіки відключень", "Действуют графики отключений")
-    OutageType.None -> tr("Відключень не заплановано", "Отключений не запланировано")
-    else -> tr("Немає даних", "Нет данных")
+    OutageType.Stabilization -> tr("Діють графіки відключень", "Действуют графики отключений", "Outage schedules in effect")
+    OutageType.None -> tr("Відключень не заплановано", "Отключений не запланировано", "No outages planned")
+    else -> tr("Немає даних", "Нет данных", "No data")
 }
 
 fun regionOnlyNote(state: NowState): String {
-    val op = state.operator ?: tr("обленерго", "облэнерго")
+    val op = state.operator ?: tr("обленерго", "облэнерго", "oblenergo")
     return when (state.type) {
         OutageType.Stabilization -> tr("У вашій області застосовуються графіки погодинних відключень. Години для вашої черги $op публікує лише картинкою — подивіться їх на сайті чи в каналі оператора.",
-            "В вашей области применяются графики почасовых отключений. Часы для вашей очереди $op публикует только картинкой — посмотрите их на сайте или в канале оператора.")
-        OutageType.None -> tr("$op не повідомляв про відключення на сьогодні.", "$op не сообщал об отключениях на сегодня.")
-        else -> tr("$op ще не повідомив, чи діють сьогодні графіки.", "$op ещё не сообщил, действуют ли сегодня графики.")
+            "В вашей области применяются графики почасовых отключений. Часы для вашей очереди $op публикует только картинкой — посмотрите их на сайте или в канале оператора.", "Hourly outage schedules apply in your oblast. $op publishes the hours for your queue only as an image: check them on the operator's website or channel.")
+        OutageType.None -> tr("$op не повідомляв про відключення на сьогодні.", "$op не сообщал об отключениях на сегодня.", "$op has not reported outages for today.")
+        else -> tr("$op ще не повідомив, чи діють сьогодні графіки.", "$op ещё не сообщил, действуют ли сегодня графики.", "$op has not yet reported whether schedules apply today.")
     }
 }

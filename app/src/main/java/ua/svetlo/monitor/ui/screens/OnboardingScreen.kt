@@ -65,6 +65,7 @@ import androidx.compose.ui.platform.LocalContext
 import ua.svetlo.monitor.data.LiveRepository
 import ua.svetlo.monitor.data.Address
 import ua.svetlo.monitor.data.Lang
+import ua.svetlo.monitor.data.withoutOblast
 import ua.svetlo.monitor.data.OutageRepository
 import ua.svetlo.monitor.data.Settings
 import ua.svetlo.monitor.ui.LocalWindow
@@ -105,7 +106,7 @@ fun OnboardingScreen(repo: OutageRepository, s: Settings, onLang: (Lang) -> Unit
                         Box(Modifier.width(width).height(8.dp).clip(CircleShape).background(if (i <= page) c.accent else c.line))
                     }
                 }
-                if (page > 0) Text(tr("Назад", "Назад"), style = Type.bodyBold, color = c.muted, modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { go(page - 1) }.padding(10.dp))
+                if (page > 0) Text(tr("Назад", "Назад", "Back"), style = Type.bodyBold, color = c.muted, modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { go(page - 1) }.padding(10.dp))
             }
             // Листать пальцем нельзя: дальше — только после выбора на текущем шаге.
             HorizontalPager(pager, Modifier.weight(1f), userScrollEnabled = false) { p ->
@@ -121,10 +122,10 @@ fun OnboardingScreen(repo: OutageRepository, s: Settings, onLang: (Lang) -> Unit
         }
         val ready = when (page) { 1 -> region != null; 2 -> queue != null; else -> true }
         val label = when (page) {
-            0 -> tr("Почати", "Начать")
-            1 -> if (region != null) tr("Далі", "Дальше") else tr("Оберіть область", "Выберите область")
-            2 -> if (queue != null) tr("Далі", "Дальше") else tr("Оберіть будинок або чергу", "Выберите дом или очередь")
-            else -> tr("Увімкнути сповіщення", "Включить уведомления")
+            0 -> tr("Почати", "Начать", "Start")
+            1 -> if (region != null) tr("Далі", "Дальше", "Next") else tr("Оберіть область", "Выберите область", "Choose an oblast")
+            2 -> if (queue != null) tr("Далі", "Дальше", "Next") else tr("Оберіть будинок або чергу", "Выберите дом или очередь", "Choose a building or queue")
+            else -> tr("Увімкнути сповіщення", "Включить уведомления", "Turn on notifications")
         }
         PrimaryButton(label, {
             if (!ready) return@PrimaryButton
@@ -132,7 +133,7 @@ fun OnboardingScreen(repo: OutageRepository, s: Settings, onLang: (Lang) -> Unit
             else if (Build.VERSION.SDK_INT >= 33) permission.launch(Manifest.permission.POST_NOTIFICATIONS)
             else finish()
         }, Modifier.widthIn(max = 560.dp).fillMaxWidth().heightIn(min = 56.dp), bg = if (ready) c.accent else c.track, fg = if (ready) c.onAccent else c.muted)
-        if (page == pages - 1) Text(tr("Не зараз", "Не сейчас"), style = Type.bodyBold, color = c.muted,
+        if (page == pages - 1) Text(tr("Не зараз", "Не сейчас", "Not now"), style = Type.bodyBold, color = c.muted,
             modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { finish() }.padding(12.dp))
     }
 }
@@ -146,15 +147,15 @@ private fun PageRegion(repo: OutageRepository, region: String?, onPick: (String)
     val regions = repo.regions().filter { it.id != "crimea" && it.id != "luhansk" }
     val withData = regions.filter { it.hasData }
     val shown = if (showAll || withData.isEmpty() || region != null && withData.none { it.id == region }) regions else withData
-    Text(tr("Ваше місто або область", "Ваш город или область"), style = Type.display, color = c.ink)
-    Text(tr("Покажемо графік саме вашого обленерго.", "Покажем график именно вашего облэнерго."), style = Type.body, color = c.ink2)
+    Text(tr("Ваше місто або область", "Ваш город или область", "Your city or oblast"), style = Type.display, color = c.ink)
+    Text(tr("Покажемо графік саме вашого обленерго.", "Покажем график именно вашего облэнерго.", "We will show the schedule of your oblenergo."), style = Type.body, color = c.ink2)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         shown.forEach { r ->
             val on = r.id == region
-            Pill(r.name.replace(" область", ""), bg = if (on) c.inverse else c.surface, fg = if (on) c.onInverse else if (r.hasData) c.ink else c.muted,
+            Pill(r.name.withoutOblast(), bg = if (on) c.inverse else c.surface, fg = if (on) c.onInverse else if (r.hasData) c.ink else c.muted,
                 border = if (on) null else c.line, dot = if (r.hasData) null else Status.NoData, onClick = { onPick(r.id) })
         }
-        if (!showAll && shown.size < regions.size) Pill(tr("Інші області…", "Другие области…"), fg = c.accent, border = c.line, onClick = { showAll = true })
+        if (!showAll && shown.size < regions.size) Pill(tr("Інші області…", "Другие области…", "Other oblasts…"), fg = c.accent, border = c.line, onClick = { showAll = true })
     }
 }
 
@@ -174,52 +175,52 @@ private fun PageHouse(repo: OutageRepository, region: String, house: String?, qu
     var manual by remember(region) { mutableStateOf(false) }
     val houseQueues = remember(idx, house) { house?.let { idx?.queuesFor(it) } }
 
-    Text(tr("Ваш будинок", "Ваш дом"), style = Type.display, color = c.ink)
+    Text(tr("Ваш будинок", "Ваш дом", "Your building"), style = Type.display, color = c.ink)
     when {
         house != null -> {
             SCard(Modifier.fillMaxWidth(), color = if (queue != null) c.greenSoft else c.surface) {
                 Text(house, style = Type.h2, color = c.ink)
                 if (houseQueues == null || houseQueues.size == 1) {
-                    Text(tr("Черга ${queue ?: "—"} · з переліку обленерго", "Очередь ${queue ?: "—"} · из списка облэнерго"), style = Type.bodyBold, color = c.greenInk)
+                    Text(tr("Черга ${queue ?: "—"} · з переліку обленерго", "Очередь ${queue ?: "—"} · из списка облэнерго", "Queue ${queue ?: "—"} · from the oblenergo list"), style = Type.bodyBold, color = c.greenInk)
                 } else {
-                    Text(tr("Будинок є в переліках кількох черг (різні під'їзди або лінії). Оберіть свою:", "Дом есть в списках нескольких очередей (разные подъезды или линии). Выберите свою:"), style = Type.small, color = c.ink2)
+                    Text(tr("Будинок є в переліках кількох черг (різні під'їзди або лінії). Оберіть свою:", "Дом есть в списках нескольких очередей (разные подъезды или линии). Выберите свою:", "The building is listed under several queues (different entrances or lines). Choose yours:"), style = Type.small, color = c.ink2)
                     QueueGrid(houseQueues, queue) { q -> onPick(house, q) }
                 }
-                Text(tr("Інший будинок", "Другой дом"), style = Type.bodyBold, color = c.accent,
+                Text(tr("Інший будинок", "Другой дом", "Another building"), style = Type.bodyBold, color = c.accent,
                     modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { onPick(null, null) }.padding(vertical = 6.dp))
             }
         }
         idx != null && !manual -> {
-            Text(if (idx.places) tr("Знайдіть свій будинок: введіть населений пункт і вулицю. Черга підтягнеться сама з переліку обленерго.", "Найдите свой дом: введите населённый пункт и улицу. Очередь подтянется сама из списка облэнерго.")
-                else tr("Знайдіть свій будинок — черга підтягнеться сама з переліку обленерго.", "Найдите свой дом — очередь подтянется сама из списка облэнерго."), style = Type.body, color = c.ink2)
+            Text(if (idx.places) tr("Знайдіть свій будинок: введіть населений пункт і вулицю. Черга підтягнеться сама з переліку обленерго.", "Найдите свой дом: введите населённый пункт и улицу. Очередь подтянется сама из списка облэнерго.", "Find your building: enter the town and street. The queue will be filled in from the oblenergo list.")
+                else tr("Знайдіть свій будинок — черга підтягнеться сама з переліку обленерго.", "Найдите свой дом — очередь подтянется сама из списка облэнерго.", "Find your building: the queue will be filled in from the oblenergo list."), style = Type.body, color = c.ink2)
             SCard(Modifier.fillMaxWidth(), radius = 22.dp) {
-                HouseAddressPicker(idx, cancelLabel = tr("Вручну", "Вручную"), onCancel = { manual = true }) { a ->
+                HouseAddressPicker(idx, cancelLabel = tr("Вручну", "Вручную", "Manually"), onCancel = { manual = true }) { a ->
                     val qs = idx.queuesFor(a)
                     onPick(a, qs?.singleOrNull())
                     if (qs == null) manual = true
                 }
             }
-            Text(tr("Не знайшли свій будинок? Оберіть чергу вручну →", "Не нашли свой дом? Выберите очередь вручную →"), style = Type.smallBold, color = c.accent,
+            Text(tr("Не знайшли свій будинок? Оберіть чергу вручну →", "Не нашли свой дом? Выберите очередь вручную →", "Can't find your building? Choose the queue manually →"), style = Type.smallBold, color = c.accent,
                 modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { manual = true }.padding(vertical = 6.dp))
         }
-        loading && idx == null -> Text(tr("Завантажуємо перелік адрес…", "Загружаем список адресов…"), style = Type.body, color = c.muted)
+        loading && idx == null -> Text(tr("Завантажуємо перелік адрес…", "Загружаем список адресов…", "Loading the address list…"), style = Type.body, color = c.muted)
         else -> {
-            Text(if (idx != null) tr("Оберіть свою чергу.", "Выберите свою очередь.")
+            Text(if (idx != null) tr("Оберіть свою чергу.", "Выберите свою очередь.", "Choose your queue.")
                 else tr("Для цієї області переліку будинків у нас поки немає. Оберіть свою чергу — її можна дізнатися на сайті обленерго.",
-                    "Для этой области списка домов у нас пока нет. Выберите свою очередь — её можно узнать на сайте облэнерго."), style = Type.body, color = c.ink2)
+                    "Для этой области списка домов у нас пока нет. Выберите свою очередь — её можно узнать на сайте облэнерго.", "We do not have a building list for this oblast yet. Choose your queue: you can find it on the oblenergo website."), style = Type.body, color = c.ink2)
             if (repo.summary(region) == null) {
                 Text(tr("Графіки для цієї області ми ще не збираємо. Щойно джерело запрацює, графік з'явиться сам.",
-                    "Графики для этой области мы ещё не собираем. Как только источник заработает, график появится сам."), style = Type.small, color = c.ink2)
+                    "Графики для этой области мы ещё не собираем. Как только источник заработает, график появится сам.", "We do not collect schedules for this oblast yet. As soon as the source works, the schedule will appear by itself."), style = Type.small, color = c.ink2)
             }
             SCard(Modifier.fillMaxWidth(), radius = 22.dp) {
-                Text(tr("Ваша черга", "Ваша очередь"), style = Type.section, color = c.ink)
+                Text(tr("Ваша черга", "Ваша очередь", "Your queue"), style = Type.section, color = c.ink)
                 QueueGrid(repo.queues(region), queue) { q -> onPick(null, q) }
             }
             LookupUrls[region]?.let { url ->
-                Text(tr("Не знаєте чергу? Дізнайтеся за адресою на сайті оператора →", "Не знаете очередь? Узнайте по адресу на сайте оператора →"), style = Type.smallBold, color = c.accent,
+                Text(tr("Не знаєте чергу? Дізнайтеся за адресою на сайті оператора →", "Не знаете очередь? Узнайте по адресу на сайте оператора →", "Don't know your queue? Look it up by address on the operator's website →"), style = Type.smallBold, color = c.accent,
                     modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }.padding(vertical = 6.dp))
             }
-            if (idx != null) Text(tr("← Пошук будинку", "← Поиск дома"), style = Type.smallBold, color = c.accent,
+            if (idx != null) Text(tr("← Пошук будинку", "← Поиск дома", "← Building search"), style = Type.smallBold, color = c.accent,
                 modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { manual = false }.padding(vertical = 6.dp))
         }
     }
@@ -246,14 +247,14 @@ private fun PageWelcome(lang: Lang, onLang: (Lang) -> Unit) {
     Box(Modifier.fillMaxWidth().padding(top = 24.dp), contentAlignment = Alignment.Center) {
         Box(Modifier.graphicsLayer { translationY = float.value * density }) { StatusOrb(Status.Yellow, c.yellowSoft, Bolt, size = 190.dp) }
     }
-    Text(tr("Знайте заздалегідь, коли буде світло", "Знайте заранее, когда будет свет"), style = Type.display, color = c.ink, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-    Text(tr("Графіки, аварії та блекаути для вашого будинку. Нагадаємо до відключення і повідомимо, коли світло повернеться.", "Графики, аварии и блэкауты по вашему дому. Напомним до отключения и сообщим, когда свет вернётся."), style = Type.body, color = c.ink2, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+    Text(tr("Знайте заздалегідь, коли буде світло", "Знайте заранее, когда будет свет", "Know in advance when you'll have power"), style = Type.display, color = c.ink, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+    Text(tr("Графіки, аварії та блекаути для вашого будинку. Нагадаємо до відключення і повідомимо, коли світло повернеться.", "Графики, аварии и блэкауты по вашему дому. Напомним до отключения и сообщим, когда свет вернётся.", "Schedules, emergencies and blackouts for your building. We will remind you before an outage and tell you when power is back."), style = Type.body, color = c.ink2, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
         Lang.entries.forEachIndexed { i, l ->
             if (i > 0) Box(Modifier.width(8.dp))
             val sel = l == lang
             Box(Modifier.clip(RoundedCornerShape(50)).clickable { onLang(l) }) {
-                Pill(if (l == Lang.Uk) "Українська" else "Русский", bg = if (sel) c.inverse else c.surface, fg = if (sel) c.onInverse else c.ink2, border = if (sel) null else c.line)
+                Pill(l.title, bg = if (sel) c.inverse else c.surface, fg = if (sel) c.onInverse else c.ink2, border = if (sel) null else c.line)
             }
         }
     }
@@ -263,9 +264,9 @@ private fun PageWelcome(lang: Lang, onLang: (Lang) -> Unit) {
 private fun PageNotifications(addr: Address) {
     val c = Svetlo.colors
     val items = listOf(
-        Triple(tr("Через 15 хвилин відключення", "Через 15 минут отключение"), "16:00–20:00 · ${addr.labelName}", Status.Yellow),
-        Triple(tr("Світло мають увімкнути", "Свет должны включить"), tr("За графіком о 20:00 · ${addr.labelName}", "По графику в 20:00 · ${addr.labelName}"), Status.Green),
-        Triple(tr("Графік змінився", "График изменился"), tr("Завтра на 2 години більше", "Завтра на 2 часа больше"), c.accent),
+        Triple(tr("Через 15 хвилин відключення", "Через 15 минут отключение", "Outage in 15 minutes"), "16:00–20:00 · ${addr.labelName}", Status.Yellow),
+        Triple(tr("Світло мають увімкнути", "Свет должны включить", "Power should be back"), tr("За графіком о 20:00 · ${addr.labelName}", "По графику в 20:00 · ${addr.labelName}", "By schedule at 20:00 · ${addr.labelName}"), Status.Green),
+        Triple(tr("Графік змінився", "График изменился", "Schedule changed"), tr("Завтра на 2 години більше", "Завтра на 2 часа больше", "Tomorrow 2 hours more"), c.accent),
     )
     Column(Modifier.fillMaxWidth().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         items.forEachIndexed { i, (t, sub, col) ->
@@ -281,6 +282,6 @@ private fun PageNotifications(addr: Address) {
             }
         }
     }
-    Text(tr("Не пропустіть відключення", "Не пропустите отключение"), style = Type.display, color = c.ink)
-    Text(tr("Попередимо заздалегідь, повідомимо, коли світло повернеться і коли обленерго змінить графік.", "Предупредим заранее, сообщим, когда свет вернётся, и когда облэнерго изменит график."), style = Type.body, color = c.ink2)
+    Text(tr("Не пропустіть відключення", "Не пропустите отключение", "Don't miss an outage"), style = Type.display, color = c.ink)
+    Text(tr("Попередимо заздалегідь, повідомимо, коли світло повернеться і коли обленерго змінить графік.", "Предупредим заранее, сообщим, когда свет вернётся, и когда облэнерго изменит график.", "We will warn you in advance, tell you when power is back, and when the oblenergo changes the schedule."), style = Type.body, color = c.ink2)
 }

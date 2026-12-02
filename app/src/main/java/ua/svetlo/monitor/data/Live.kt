@@ -392,19 +392,19 @@ class LiveRepository(val store: ScheduleStore) : OutageRepository {
             "ternopil", "ivano-frankivsk", "zakarpattia", "chernivtsi", "crimea", "luhansk",
         )
         val RegionNames: Map<String, String> get() = mapOf(
-            "cherkasy" to tr("Черкаська область", "Черкасская область"), "chernihiv" to tr("Чернігівська область", "Черниговская область"),
-            "chernivtsi" to tr("Чернівецька область", "Черновицкая область"), "crimea" to tr("АР Крим", "АР Крым"),
-            "dnipropetrovsk" to tr("Дніпропетровська область", "Днепропетровская область"), "donetsk" to tr("Донецька область", "Донецкая область"),
-            "ivano-frankivsk" to tr("Івано-Франківська область", "Ивано-Франковская область"), "kharkiv" to tr("Харківська область", "Харьковская область"),
-            "kherson" to tr("Херсонська область", "Херсонская область"), "khmelnytskyi" to tr("Хмельницька область", "Хмельницкая область"),
-            "kirovohrad" to tr("Кіровоградська область", "Кировоградская область"), "kyiv" to tr("Київська область", "Киевская область"),
-            "kyiv-city" to tr("Київ", "Киев"), "luhansk" to tr("Луганська область", "Луганская область"), "lviv" to tr("Львівська область", "Львовская область"),
-            "mykolaiv" to tr("Миколаївська область", "Николаевская область"), "odessa" to tr("Одеська область", "Одесская область"),
-            "poltava" to tr("Полтавська область", "Полтавская область"), "rivne" to tr("Рівненська область", "Ровенская область"),
-            "sumy" to tr("Сумська область", "Сумская область"), "ternopil" to tr("Тернопільська область", "Тернопольская область"),
-            "vinnytsia" to tr("Вінницька область", "Винницкая область"), "volyn" to tr("Волинська область", "Волынская область"),
-            "zakarpattia" to tr("Закарпатська область", "Закарпатская область"), "zaporizhia" to tr("Запорізька область", "Запорожская область"),
-            "zhytomyr" to tr("Житомирська область", "Житомирская область"),
+            "cherkasy" to tr("Черкаська область", "Черкасская область", "Cherkasy Oblast"), "chernihiv" to tr("Чернігівська область", "Черниговская область", "Chernihiv Oblast"),
+            "chernivtsi" to tr("Чернівецька область", "Черновицкая область", "Chernivtsi Oblast"), "crimea" to tr("АР Крим", "АР Крым", "AR Crimea"),
+            "dnipropetrovsk" to tr("Дніпропетровська область", "Днепропетровская область", "Dnipropetrovsk Oblast"), "donetsk" to tr("Донецька область", "Донецкая область", "Donetsk Oblast"),
+            "ivano-frankivsk" to tr("Івано-Франківська область", "Ивано-Франковская область", "Ivano-Frankivsk Oblast"), "kharkiv" to tr("Харківська область", "Харьковская область", "Kharkiv Oblast"),
+            "kherson" to tr("Херсонська область", "Херсонская область", "Kherson Oblast"), "khmelnytskyi" to tr("Хмельницька область", "Хмельницкая область", "Khmelnytskyi Oblast"),
+            "kirovohrad" to tr("Кіровоградська область", "Кировоградская область", "Kirovohrad Oblast"), "kyiv" to tr("Київська область", "Киевская область", "Kyiv Oblast"),
+            "kyiv-city" to tr("Київ", "Киев", "Kyiv"), "luhansk" to tr("Луганська область", "Луганская область", "Luhansk Oblast"), "lviv" to tr("Львівська область", "Львовская область", "Lviv Oblast"),
+            "mykolaiv" to tr("Миколаївська область", "Николаевская область", "Mykolaiv Oblast"), "odessa" to tr("Одеська область", "Одесская область", "Odesa Oblast"),
+            "poltava" to tr("Полтавська область", "Полтавская область", "Poltava Oblast"), "rivne" to tr("Рівненська область", "Ровенская область", "Rivne Oblast"),
+            "sumy" to tr("Сумська область", "Сумская область", "Sumy Oblast"), "ternopil" to tr("Тернопільська область", "Тернопольская область", "Ternopil Oblast"),
+            "vinnytsia" to tr("Вінницька область", "Винницкая область", "Vinnytsia Oblast"), "volyn" to tr("Волинська область", "Волынская область", "Volyn Oblast"),
+            "zakarpattia" to tr("Закарпатська область", "Закарпатская область", "Zakarpattia Oblast"), "zaporizhia" to tr("Запорізька область", "Запорожская область", "Zaporizhzhia Oblast"),
+            "zhytomyr" to tr("Житомирська область", "Житомирская область", "Zhytomyr Oblast"),
         )
         /** Главный город области — для подписи адреса. */
         val RegionCity: Map<String, String> = mapOf(

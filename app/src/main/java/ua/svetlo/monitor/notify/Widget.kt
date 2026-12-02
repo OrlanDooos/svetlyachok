@@ -40,36 +40,36 @@ class Widget : AppWidgetProvider() {
                     val st = app.repository.now(a.region, a.queue, now)
                     // Заголовок короткий, чтобы влезал в виджет 2×1; режим области — цветом фона и второй строкой.
                     val (bg, title) = when {
-                        st.type == OutageType.Blackout -> R.drawable.widget_bg_black to tr("Блекаут", "Блэкаут")
-                        st.type == OutageType.Emergency && st.lightOn == true -> R.drawable.widget_bg_red to tr("Світло є", "Свет есть")
-                        st.type == OutageType.Emergency && st.lightOn == false -> R.drawable.widget_bg_red to tr("Світла немає", "Света нет")
-                        st.type == OutageType.Emergency -> R.drawable.widget_bg_red to tr("Аварійні", "Аварийные")
-                        st.regionOnly && st.type == OutageType.Stabilization -> R.drawable.widget_bg_yellow to tr("Є графіки", "Есть графики")
-                        st.regionOnly && st.type == OutageType.None -> R.drawable.widget_bg_green to tr("Без відключень", "Без отключений")
-                        st.lightOn == null -> R.drawable.widget_bg_grey to tr("Немає графіка", "Нет графика")
-                        st.lightOn -> R.drawable.widget_bg_green to tr("Світло є", "Свет есть")
-                        else -> R.drawable.widget_bg_yellow to tr("Світла немає", "Света нет")
+                        st.type == OutageType.Blackout -> R.drawable.widget_bg_black to tr("Блекаут", "Блэкаут", "Blackout")
+                        st.type == OutageType.Emergency && st.lightOn == true -> R.drawable.widget_bg_red to tr("Світло є", "Свет есть", "Power on")
+                        st.type == OutageType.Emergency && st.lightOn == false -> R.drawable.widget_bg_red to tr("Світла немає", "Света нет", "No power")
+                        st.type == OutageType.Emergency -> R.drawable.widget_bg_red to tr("Аварійні", "Аварийные", "Emergency")
+                        st.regionOnly && st.type == OutageType.Stabilization -> R.drawable.widget_bg_yellow to tr("Є графіки", "Есть графики", "Schedules in effect")
+                        st.regionOnly && st.type == OutageType.None -> R.drawable.widget_bg_green to tr("Без відключень", "Без отключений", "No outages")
+                        st.lightOn == null -> R.drawable.widget_bg_grey to tr("Немає графіка", "Нет графика", "No schedule")
+                        st.lightOn -> R.drawable.widget_bg_green to tr("Світло є", "Свет есть", "Power on")
+                        else -> R.drawable.widget_bg_yellow to tr("Світла немає", "Света нет", "No power")
                     }
                     // Только время смены: «через N хв» в виджете устаревало между обновлениями.
                     val change = st.nextChange?.let {
-                        val day = if (it.toLocalDate() != now.toLocalDate()) tr(" завтра", " завтра") else ""
+                        val day = if (it.toLocalDate() != now.toLocalDate()) tr(" завтра", " завтра", " tomorrow") else ""
                         when {
-                            st.lightOn == true && st.nextMaybe -> tr("Можливо вимкнуть о ", "Возможно выключат в ") + it.hm() + day
-                            st.lightOn == true -> tr("Вимкнуть о ", "Выключат в ") + it.hm() + day
-                            else -> tr("Увімкнуть о ", "Включат в ") + it.hm() + day
+                            st.lightOn == true && st.nextMaybe -> tr("Можливо вимкнуть о ", "Возможно выключат в ", "Possibly off at ") + it.hm() + day
+                            st.lightOn == true -> tr("Вимкнуть о ", "Выключат в ", "Off at ") + it.hm() + day
+                            else -> tr("Увімкнуть о ", "Включат в ", "On at ") + it.hm() + day
                         }
-                    } ?: if (st.lightOn == false && !st.tomorrowKnown) tr("Графіка на завтра ще немає", "Графика на завтра ещё нет") else null
+                    } ?: if (st.lightOn == false && !st.tomorrowKnown) tr("Графіка на завтра ще немає", "Графика на завтра ещё нет", "No schedule for tomorrow yet") else null
                     val sub = listOfNotNull(change, when {
-                        st.type == OutageType.Blackout -> tr("графіки не діють", "графики не действуют")
-                        st.schedulesSuspended && st.lightOn != null -> tr("аварійні: за графіком, може не діяти", "аварийные: по графику, может не действовать")
-                        st.schedulesSuspended -> tr("графіки не діють", "графики не действуют")
+                        st.type == OutageType.Blackout -> tr("графіки не діють", "графики не действуют", "schedules do not apply")
+                        st.schedulesSuspended && st.lightOn != null -> tr("аварійні: за графіком, може не діяти", "аварийные: по графику, может не действовать", "emergency: by schedule, may not apply")
+                        st.schedulesSuspended -> tr("графіки не діють", "графики не действуют", "schedules do not apply")
                         else -> null
                     }).joinToString(" · ")
                     val v = RemoteViews(ctx.packageName, R.layout.widget)
                     v.setInt(R.id.widget_root, "setBackgroundResource", bg)
                     v.setTextViewText(R.id.widget_title, title)
                     v.setTextViewText(R.id.widget_sub, sub)
-                    v.setTextViewText(R.id.widget_addr, "${a.labelName} · ${tr("черга", "очередь")} ${a.queue}")
+                    v.setTextViewText(R.id.widget_addr, "${a.labelName} · ${tr("черга", "очередь", "queue")} ${a.queue}")
                     val dark = bg == R.drawable.widget_bg_yellow || bg == R.drawable.widget_bg_grey
                     val fg = if (dark) 0xFF16181D.toInt() else 0xFFFFFFFF.toInt()
                     listOf(R.id.widget_title, R.id.widget_sub, R.id.widget_addr).forEach { v.setTextColor(it, fg) }

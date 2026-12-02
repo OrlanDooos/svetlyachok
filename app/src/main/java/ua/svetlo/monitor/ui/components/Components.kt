@@ -202,7 +202,7 @@ fun EarlyLegendItem(offColor: Color = Status.Yellow) {
             drawRoundRect(offColor, cornerRadius = r)
             drawEarlyHatch(Offset.Zero, size, r)
         }
-        Text(tr("Можуть дати раніше", "Могут дать раньше"), style = Type.caption, color = Svetlo.colors.ink2, maxLines = 1)
+        Text(tr("Можуть дати раніше", "Могут дать раньше", "May come back earlier"), style = Type.caption, color = Svetlo.colors.ink2, maxLines = 1)
     }
 }
 
@@ -227,7 +227,7 @@ fun maybeColorFor(offColor: Color): Color = if (offColor == Status.Yellow) Statu
 /** Легенда полосы графика: «світло є · відключення · можливо» в цветах режима области. */
 @Composable
 fun ScheduleLegend(offColor: Color = Status.Yellow, early: Boolean = false) {
-    LegendItem(Status.Green, tr("Світло є", "Свет есть")); LegendItem(offColor, tr("Відключення", "Отключение")); LegendItem(maybeColorFor(offColor), tr("Можливо", "Возможно"))
+    LegendItem(Status.Green, tr("Світло є", "Свет есть", "Power on")); LegendItem(offColor, tr("Відключення", "Отключение", "Outage")); LegendItem(maybeColorFor(offColor), tr("Можливо", "Возможно", "Possible"))
     if (early) EarlyLegendItem(offColor)
 }
 
@@ -252,7 +252,7 @@ fun DayBar(
     val progress by animateFloatAsState(if (shown) 1f else 0f, tween(700, easing = FastOutSlowInEasing), label = "bar")
     val pulse = rememberInfiniteTransition(label = "now").animateFloat(0f, 1f, infiniteRepeatable(tween(2000, easing = LinearEasing)), label = "p")
     val ink = Svetlo.colors.ink
-    val desc = if (nowFraction != null) tr("Графік на добу", "График на сутки") else tr("Графік", "График")
+    val desc = if (nowFraction != null) tr("Графік на добу", "График на сутки", "24-hour schedule") else tr("Графік", "График", "Schedule")
     val early = if (override == null && !forecast) earlyOnSlots(slots) else emptySet()
     Canvas(modifier.fillMaxWidth().height(height + if (nowFraction != null) 12.dp else 0.dp).semantics { contentDescription = desc }) {
         val top = if (nowFraction != null) 6.dp.toPx() else 0f
@@ -324,7 +324,7 @@ fun StatusOrb(color: Color, soft: Color, icon: ImageVector, modifier: Modifier =
 @Composable
 fun BackHeader(title: String, subtitle: String? = null, onBack: () -> Unit, trailing: @Composable RowScope.() -> Unit = {}) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        SquareButton(Icons.AutoMirrored.Rounded.ArrowBack, tr("Назад", "Назад"), onBack)
+        SquareButton(Icons.AutoMirrored.Rounded.ArrowBack, tr("Назад", "Назад", "Back"), onBack)
         Column(Modifier.weight(1f)) {
             if (subtitle != null) Text(subtitle, style = Type.caption, color = Svetlo.colors.muted)
             Text(title, style = Type.h2.copy(fontSize = Type.h2.fontSize * 0.95f), color = Svetlo.colors.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)

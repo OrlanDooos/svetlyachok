@@ -7,18 +7,18 @@ import java.time.LocalDateTime
  * «Успею ли?»: домашние дела, которым нужно непрерывное время со светом.
  * Длительность по умолчанию — типичный цикл; житель может поменять её под свою технику.
  */
-enum class Chore(val id: String, private val uk: String, private val ru: String, val defaultMinutes: Int) {
-    Wash("wash", "Прання", "Стирка", 120),
-    Dishes("dishes", "Посудомийка", "Посудомойка", 150),
-    Boiler("boiler", "Нагріти бойлер", "Нагреть бойлер", 90),
-    Cook("cook", "Приготувати їжу", "Приготовить еду", 60),
-    Oven("oven", "Духовка, випічка", "Духовка, выпечка", 75),
-    Dryer("dryer", "Сушильна машина", "Сушильная машина", 120),
-    PowerBank("powerbank", "Зарядити павербанк", "Зарядить павербанк", 180),
-    Phone("phone", "Зарядити телефон", "Зарядить телефон", 90),
-    Iron("iron", "Прасування", "Глажка", 45);
+enum class Chore(val id: String, private val uk: String, private val ru: String, private val en: String, val defaultMinutes: Int) {
+    Wash("wash", "Прання", "Стирка", "Laundry", 120),
+    Dishes("dishes", "Посудомийка", "Посудомойка", "Dishwasher", 150),
+    Boiler("boiler", "Нагріти бойлер", "Нагреть бойлер", "Heat the water heater", 90),
+    Cook("cook", "Приготувати їжу", "Приготовить еду", "Cook a meal", 60),
+    Oven("oven", "Духовка, випічка", "Духовка, выпечка", "Oven, baking", 75),
+    Dryer("dryer", "Сушильна машина", "Сушильная машина", "Tumble dryer", 120),
+    PowerBank("powerbank", "Зарядити павербанк", "Зарядить павербанк", "Charge a power bank", 180),
+    Phone("phone", "Зарядити телефон", "Зарядить телефон", "Charge the phone", 90),
+    Iron("iron", "Прасування", "Глажка", "Ironing", 45);
 
-    val title: String get() = tr(uk, ru)
+    val title: String get() = tr(uk, ru, en)
 
     companion object {
         fun byId(id: String) = entries.firstOrNull { it.id == id }
@@ -126,7 +126,7 @@ fun Settings.choreMinutes(c: Chore) = choreMinutes[c.id] ?: c.defaultMinutes
 
 /** Сегодня/завтра/дата для подписи окна. */
 fun dayWord(t: LocalDateTime, today: LocalDate): String = when (t.toLocalDate()) {
-    today -> tr("сьогодні", "сегодня")
-    today.plusDays(1) -> tr("завтра", "завтра")
+    today -> tr("сьогодні", "сегодня", "today")
+    today.plusDays(1) -> tr("завтра", "завтра", "tomorrow")
     else -> t.toLocalDate().ruDayMonth()
 }

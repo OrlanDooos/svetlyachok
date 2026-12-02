@@ -21,7 +21,7 @@ import java.security.MessageDigest
 /**
  * Самообновление без Google Play. Сборщик кладёт в ветку data файл v1/app/update.json (его публикует
  * tools/publish_apk.sh вместе с APK) — по одному разделу на сборку:
- * `{"main": {"code": 36, "name": "1.14", "apk": "svetlyachok-main.apk", "sha256": "…", "size": 3000000,
+ * `{"main": {"code": 36, "name": "1.14", "apk": "svitlyachok-main.apk", "sha256": "…", "size": 3000000,
  *   "notes": "…", "min": 30}, "own": {…}}`.
  * Основная сборка обновляется только из "main", сборка «только наши данные» (ua.svetlo.monitor.own) — из "own".
  * `min` — версии ниже неё считаются устаревшими (показываем настойчивее).
@@ -107,7 +107,7 @@ object AppUpdate {
     private fun download(ctx: Context, info: Info): File {
         val dir = File(ctx.cacheDir, "updates").apply { mkdirs() }
         dir.listFiles()?.forEach { it.delete() }
-        val out = File(dir, "svetlyachok-${info.code}.apk")
+        val out = File(dir, "svitlyachok-${info.code}.apk")
         val tmp = File(dir, "download.part")
         var url = URL(info.url)
         var c: HttpURLConnection
@@ -133,7 +133,7 @@ object AppUpdate {
             } }
         } finally { c.disconnect() }
         val sum = md.digest().joinToString("") { "%02x".format(it) }
-        if (info.sha256 != null && sum != info.sha256) { tmp.delete(); error(tr("файл пошкоджено під час завантаження", "файл повреждён при загрузке")) }
+        if (info.sha256 != null && sum != info.sha256) { tmp.delete(); error(tr("файл пошкоджено під час завантаження", "файл повреждён при загрузке", "file corrupted during download")) }
         if (!tmp.renameTo(out)) error("rename")
         return out
     }

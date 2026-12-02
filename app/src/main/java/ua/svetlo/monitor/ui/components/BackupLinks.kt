@@ -23,10 +23,10 @@ import ua.svetlo.monitor.ui.theme.Svetlo
 import ua.svetlo.monitor.ui.theme.Type
 
 private fun OfficialLink.label(): String = when {
-    !official -> tr("$title · неофіційний", "$title · неофициальный")
-    kind == LinkKind.Bot -> tr("Бот $title", "Бот $title")
-    kind == LinkKind.Channel -> tr("Канал $title", "Канал $title")
-    else -> tr("Сайт $title", "Сайт $title")
+    !official -> tr("$title · неофіційний", "$title · неофициальный", "$title · unofficial")
+    kind == LinkKind.Bot -> tr("Бот $title", "Бот $title", "$title bot")
+    kind == LinkKind.Channel -> tr("Канал $title", "Канал $title", "$title channel")
+    else -> tr("Сайт $title", "Сайт $title", "$title website")
 }
 
 /** Кнопки-ссылки на официальные каналы, боты и сайт облэнерго области. */
@@ -58,14 +58,14 @@ fun BackupSourcesCard(region: String, problem: Boolean) {
     val c = Svetlo.colors
     var open by remember(region, problem) { mutableStateOf(problem) }
     SCard(Modifier.fillMaxWidth(), color = if (problem) c.yellowSoft else c.surface, onClick = if (open) null else ({ open = true })) {
-        SectionHeader(tr("Де ще подивитися графік", "Где ещё посмотреть график"),
-            if (open) null else tr("Показати", "Показать"), if (open) null else ({ open = true }))
+        SectionHeader(tr("Де ще подивитися графік", "Где ещё посмотреть график", "Where else to check the schedule"),
+            if (open) null else tr("Показати", "Показать", "Show"), if (open) null else ({ open = true }))
         if (open) {
             Text(
                 if (problem) tr("Наші дані могли відстати від оператора. Звірте графік в офіційних каналах обленерго:",
-                    "Наши данные могли отстать от оператора. Сверьте график в официальных каналах облэнерго:")
+                    "Наши данные могли отстать от оператора. Сверьте график в официальных каналах облэнерго:", "Our data may lag behind the operator. Check the schedule in the official oblenergo channels:")
                 else tr("Якщо сайт обленерго або наш застосунок не оновлюється, графік публікують і тут:",
-                    "Если сайт облэнерго или наше приложение не обновляется, график публикуют и здесь:"),
+                    "Если сайт облэнерго или наше приложение не обновляется, график публикуют и здесь:", "If the oblenergo website or our app is not updating, the schedule is also published here:"),
                 style = Type.small, color = c.ink2,
             )
             BackupLinkChips(region)
