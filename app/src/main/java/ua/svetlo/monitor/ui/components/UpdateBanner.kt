@@ -71,12 +71,12 @@ private fun UpdateCard(st: AppUpdate.State, info: AppUpdate.Info, outdated: Bool
             IconTile(Icons.Rounded.SystemUpdate, if (outdated) c.redInk else c.accent, c.surface, 40.dp)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    if (outdated) tr("Ваша версія застаріла", "Ваша версия устарела") else tr("Вийшла нова версія ${info.name}", "Вышла новая версия ${info.name}"),
+                    if (outdated) tr("Ваша версія застаріла", "Ваша версия устарела", "Your version is outdated") else tr("Вийшла нова версія ${info.name}", "Вышла новая версия ${info.name}", "New version ${info.name} is available"),
                     style = Type.bodyBold, color = if (outdated) c.redInk else c.ink,
                 )
                 Text(
-                    if (outdated) tr("Оновіть до ${info.name}, щоб графіки показувались правильно.", "Обновите до ${info.name}, чтобы графики показывались правильно.")
-                    else tr("У вас ${BuildConfig.VERSION_NAME}", "У вас ${BuildConfig.VERSION_NAME}"),
+                    if (outdated) tr("Оновіть до ${info.name}, щоб графіки показувались правильно.", "Обновите до ${info.name}, чтобы графики показывались правильно.", "Update to ${info.name} so that schedules are shown correctly.")
+                    else tr("У вас ${BuildConfig.VERSION_NAME}", "У вас ${BuildConfig.VERSION_NAME}", "You have ${BuildConfig.VERSION_NAME}"),
                     style = Type.small, color = c.ink2,
                 )
             }
@@ -89,24 +89,24 @@ private fun UpdateCard(st: AppUpdate.State, info: AppUpdate.Info, outdated: Bool
                     Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(c.surface)) {
                         Box(Modifier.fillMaxWidth(p.coerceIn(0.02f, 1f)).height(8.dp).clip(RoundedCornerShape(4.dp)).background(c.accent))
                     }
-                    Text(tr("Завантаження… ${(st.progress * 100).toInt()}%", "Загрузка… ${(st.progress * 100).toInt()}%"), style = Type.caption, color = c.muted)
+                    Text(tr("Завантаження… ${(st.progress * 100).toInt()}%", "Загрузка… ${(st.progress * 100).toInt()}%", "Downloading… ${(st.progress * 100).toInt()}%"), style = Type.caption, color = c.muted)
                 }
             }
             is AppUpdate.State.Ready -> {
-                PrimaryButton(tr("Встановити", "Установить"), { AppUpdate.install(ctx, st.file) }, Modifier.fillMaxWidth())
+                PrimaryButton(tr("Встановити", "Установить", "Install"), { AppUpdate.install(ctx, st.file) }, Modifier.fillMaxWidth())
                 if (!AppUpdate.canInstall(ctx)) Text(
                     tr("Дозвольте Світлячку встановлювати застосунки в налаштуваннях, що відкриються, і поверніться назад.",
-                        "Разрешите Светлячку устанавливать приложения в открывшихся настройках и вернитесь назад."),
+                        "Разрешите Светлячку устанавливать приложения в открывшихся настройках и вернитесь назад.", "Allow Svitlyachok to install apps in the settings that opened, then come back."),
                     style = Type.caption, color = c.muted,
                 )
             }
             is AppUpdate.State.Failed -> {
-                Text(tr("Не вдалося завантажити: ${st.message}", "Не удалось загрузить: ${st.message}"), style = Type.small, color = c.redInk)
-                PrimaryButton(tr("Спробувати ще", "Попробовать ещё"), start, Modifier.fillMaxWidth())
+                Text(tr("Не вдалося завантажити: ${st.message}", "Не удалось загрузить: ${st.message}", "Could not download: ${st.message}"), style = Type.small, color = c.redInk)
+                PrimaryButton(tr("Спробувати ще", "Попробовать ещё", "Try again"), start, Modifier.fillMaxWidth())
             }
             else -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (!outdated) PrimaryButton(tr("Пізніше", "Позже"), { dismissed.value = info.code }, Modifier.weight(1f), outlined = true)
-                PrimaryButton(tr("Оновити", "Обновить"), start, Modifier.weight(1f))
+                if (!outdated) PrimaryButton(tr("Пізніше", "Позже", "Later"), { dismissed.value = info.code }, Modifier.weight(1f), outlined = true)
+                PrimaryButton(tr("Оновити", "Обновить", "Update"), start, Modifier.weight(1f))
             }
         }
     }

@@ -32,21 +32,21 @@ object Feedback {
 
     enum class Result { Ok, TooMany, Failed }
 
-    enum class Kind(val wire: String, private val uk: String, private val ru: String) {
-        Schedule("schedule", "Помилка в графіку", "Ошибка в графике"),
-        Queue("queue", "Не та черга чи адреса", "Не та очередь или адрес"),
-        Bug("bug", "Щось не працює", "Что-то не работает"),
-        Idea("idea", "Ідея", "Идея"),
-        Other("other", "Інше", "Другое");
+    enum class Kind(val wire: String, private val uk: String, private val ru: String, private val en: String) {
+        Schedule("schedule", "Помилка в графіку", "Ошибка в графике", "Schedule error"),
+        Queue("queue", "Не та черга чи адреса", "Не та очередь или адрес", "Wrong queue or address"),
+        Bug("bug", "Щось не працює", "Что-то не работает", "Something doesn't work"),
+        Idea("idea", "Ідея", "Идея", "Idea"),
+        Other("other", "Інше", "Другое", "Other");
 
-        val title: String get() = tr(uk, ru)
+        val title: String get() = tr(uk, ru, en)
         /** Подсказка в поле ввода: что написать, чтобы автор смог разобраться. */
         val hint: String get() = when (this) {
-            Schedule -> tr("Що не так? Наприклад: світло вимкнули о 14:00, а в графіку відключення з 16:00.", "Что не так? Например: свет выключили в 14:00, а в графике отключение с 16:00.")
-            Queue -> tr("Яка черга у вас насправді і звідки ви це знаєте (рахунок, сайт обленерго)?", "Какая очередь у вас на самом деле и откуда вы это знаете (счёт, сайт облэнерго)?")
-            Bug -> tr("Що ви робили і що сталося? Який екран?", "Что вы делали и что произошло? Какой экран?")
-            Idea -> tr("Що додати або змінити?", "Что добавить или изменить?")
-            Other -> tr("Ваш відгук", "Ваш отзыв")
+            Schedule -> tr("Що не так? Наприклад: світло вимкнули о 14:00, а в графіку відключення з 16:00.", "Что не так? Например: свет выключили в 14:00, а в графике отключение с 16:00.", "What is wrong? For example: power went off at 14:00, but the schedule shows an outage from 16:00.")
+            Queue -> tr("Яка черга у вас насправді і звідки ви це знаєте (рахунок, сайт обленерго)?", "Какая очередь у вас на самом деле и откуда вы это знаете (счёт, сайт облэнерго)?", "What is your actual queue and how do you know (bill, oblenergo website)?")
+            Bug -> tr("Що ви робили і що сталося? Який екран?", "Что вы делали и что произошло? Какой экран?", "What were you doing and what happened? Which screen?")
+            Idea -> tr("Що додати або змінити?", "Что добавить или изменить?", "What should we add or change?")
+            Other -> tr("Ваш відгук", "Ваш отзыв", "Your feedback")
         }
         /** Контекст (адрес, график) по умолчанию прикладываем к отзывам о данных и ошибкам. */
         val attachByDefault: Boolean get() = this != Idea
@@ -63,17 +63,17 @@ object Feedback {
     fun context(repo: OutageRepository, a: Address, now: LocalDateTime): Map<String, String> {
         val st = repo.now(a.region, a.queue, now)
         val status = when {
-            st.lightOn == true && st.nextChange != null -> tr("світло є, вимкнуть о ${st.nextChange.hm()}", "свет есть, выключат в ${st.nextChange.hm()}")
-            st.lightOn == true -> tr("світло є, відключень немає", "свет есть, отключений нет")
-            st.lightOn == false && st.nextChange != null -> tr("світла немає, увімкнуть о ${st.nextChange.hm()}", "света нет, включат в ${st.nextChange.hm()}")
-            st.lightOn == false -> tr("світла немає", "света нет")
+            st.lightOn == true && st.nextChange != null -> tr("світло є, вимкнуть о ${st.nextChange.hm()}", "свет есть, выключат в ${st.nextChange.hm()}", "power on, off at ${st.nextChange.hm()}")
+            st.lightOn == true -> tr("світло є, відключень немає", "свет есть, отключений нет", "power on, no outages")
+            st.lightOn == false && st.nextChange != null -> tr("світла немає, увімкнуть о ${st.nextChange.hm()}", "света нет, включат в ${st.nextChange.hm()}", "no power, back on at ${st.nextChange.hm()}")
+            st.lightOn == false -> tr("світла немає", "света нет", "no power")
             else -> st.type.title
-        } + if (st.schedulesSuspended && st.lightOn != null) tr(" (аварійні, графік може не діяти)", " (аварийные, график может не действовать)") else ""
+        } + if (st.schedulesSuspended && st.lightOn != null) tr(" (аварійні, графік може не діяти)", " (аварийные, график может не действовать)", " (emergency, the schedule may not apply)") else ""
         fun day(d: java.time.LocalDate): String {
             val sc = repo.schedule(a.region, a.queue, d)
-            if (!sc.known) return tr("графіка немає", "графика нет")
+            if (!sc.known) return tr("графіка немає", "графика нет", "no schedule")
             val w = sc.windows(Slot.Off).map { r -> "%02d:%02d–%02d:%02d".format(r.first / 2, r.first % 2 * 30, (r.last + 1) / 2, (r.last + 1) % 2 * 30) }
-            return (if (w.isEmpty()) tr("без відключень", "без отключений") else w.joinToString(", ")) + if (sc.forecast) tr(" (прогноз)", " (прогноз)") else ""
+            return (if (w.isEmpty()) tr("без відключень", "без отключений", "no outages") else w.joinToString(", ")) + if (sc.forecast) tr(" (прогноз)", " (прогноз)", " (forecast)") else ""
         }
         val region = repo.summary(a.region)?.name ?: a.region
         val address = listOf(a.street, a.city).filter { it.isNotBlank() }.joinToString(", ").ifBlank { region }
@@ -90,11 +90,11 @@ object Feedback {
 
     /** Тот же контекст строками для показа пользователю перед отправкой. */
     fun contextLines(ctx: Map<String, String>): List<String> = listOfNotNull(
-        ctx["address"]?.let { a -> a + (ctx["queue"]?.let { tr(" · черга $it", " · очередь $it") } ?: "") },
-        ctx["status"]?.let { tr("Зараз: $it", "Сейчас: $it") },
-        ctx["today"]?.let { tr("Сьогодні: $it", "Сегодня: $it") },
-        ctx["tomorrow"]?.let { tr("Завтра: $it", "Завтра: $it") },
-        ctx["updated"]?.let { tr("Дані від $it", "Данные от $it") + (ctx["source"]?.let { s -> ", $s" } ?: "") },
+        ctx["address"]?.let { a -> a + (ctx["queue"]?.let { tr(" · черга $it", " · очередь $it", " · queue $it") } ?: "") },
+        ctx["status"]?.let { tr("Зараз: $it", "Сейчас: $it", "Now: $it") },
+        ctx["today"]?.let { tr("Сьогодні: $it", "Сегодня: $it", "Today: $it") },
+        ctx["tomorrow"]?.let { tr("Завтра: $it", "Завтра: $it", "Tomorrow: $it") },
+        ctx["updated"]?.let { tr("Дані від $it", "Данные от $it", "Data as of $it") + (ctx["source"]?.let { s -> ", $s" } ?: "") },
     )
 
     fun body(text: String, contact: String, region: String, install: String, device: String,

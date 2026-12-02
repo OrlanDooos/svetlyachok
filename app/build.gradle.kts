@@ -14,8 +14,8 @@ android {
         applicationId = "ua.svetlo.monitor"
         minSdk = 26
         targetSdk = 35
-        versionCode = 42
-        versionName = "1.17.1"
+        versionCode = 43
+        versionName = "1.18"
         // Ключ Visicom Data API (адрес дома по нажатию). Не в репозитории: свойство svetlo.visicomKey,
         // переменная SVETLO_VISICOM_KEY или строка visicomKey в keystore.properties. Без ключа функция выключена.
         val visicomKey = (findProperty("svetlo.visicomKey") as String?) ?: System.getenv("SVETLO_VISICOM_KEY")

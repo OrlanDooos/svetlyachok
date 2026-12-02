@@ -4,17 +4,20 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 
 /** Вид отключения. Цвет задаётся в UI (см. [ua.svetlo.monitor.ui.components.color]). */
-enum class OutageType(private val titleUk: String, private val titleRu: String, private val shortUk: String, private val shortRu: String) {
-    None("Без відключень", "Без отключений", "Ні", "Нет"),
-    Stabilization("Стабілізаційні", "Стабилизационные", "Стабіліз.", "Стабилиз."),
-    Emergency("Аварійні", "Аварийные", "Аварійні", "Аварийные"),
-    Blackout("Блекаут", "Блэкаут", "Блекаут", "Блэкаут"),
-    Planned("Планові роботи", "Плановые работы", "Планові", "Плановые"),
-    LocalFault("Локальна аварія", "Локальная авария", "Локальна", "Локальная"),
-    NoData("Немає даних", "Нет данных", "Немає даних", "Нет данных");
+enum class OutageType(
+    private val titleUk: String, private val titleRu: String, private val titleEn: String,
+    private val shortUk: String, private val shortRu: String, private val shortEn: String,
+) {
+    None("Без відключень", "Без отключений", "No outages", "Ні", "Нет", "No"),
+    Stabilization("Стабілізаційні", "Стабилизационные", "Stabilization", "Стабіліз.", "Стабилиз.", "Stabiliz."),
+    Emergency("Аварійні", "Аварийные", "Emergency", "Аварійні", "Аварийные", "Emergency"),
+    Blackout("Блекаут", "Блэкаут", "Blackout", "Блекаут", "Блэкаут", "Blackout"),
+    Planned("Планові роботи", "Плановые работы", "Planned works", "Планові", "Плановые", "Planned"),
+    LocalFault("Локальна аварія", "Локальная авария", "Local fault", "Локальна", "Локальная", "Local"),
+    NoData("Немає даних", "Нет данных", "No data", "Немає даних", "Нет данных", "No data");
 
-    val title: String get() = tr(titleUk, titleRu)
-    val short: String get() = tr(shortUk, shortRu)
+    val title: String get() = tr(titleUk, titleRu, titleEn)
+    val short: String get() = tr(shortUk, shortRu, shortEn)
 }
 
 /** Состояние получасового слота графика. */
@@ -63,10 +66,16 @@ data class Address(
     val queue: String,
 ) {
     /** Название города на языке интерфейса. Адреса храним по-украински, как в реестрах. */
-    val cityName: String get() = if (I18n.lang == Lang.Uk) city else CityRu[city] ?: city
+    val cityName: String get() = when (I18n.lang) { Lang.Uk -> city; Lang.Ru -> CityRu[city] ?: city; Lang.En -> CityEn[city] ?: city }
     /** Стандартные подписи переводим, свои подписи пользователя показываем как есть. */
-    val labelName: String get() = when (label) { "Дім", "Дом" -> tr("Дім", "Дом"); else -> label }
+    val labelName: String get() = when (label) { "Дім", "Дом" -> tr("Дім", "Дом", "Home"); else -> label }
 }
+
+/** Названия городов по-английски (официальная транслитерация); остальные показываем как есть. */
+val CityEn = mapOf("Київ" to "Kyiv", "Киев" to "Kyiv", "Запоріжжя" to "Zaporizhzhia", "Бровари" to "Brovary", "Бровары" to "Brovary",
+    "Львів" to "Lviv", "Львов" to "Lviv", "Дніпро" to "Dnipro", "Одеса" to "Odesa", "Івано-Франківськ" to "Ivano-Frankivsk")
+/** Районы карт городов по-английски. */
+private val DistrictEn = mapOf("Печерський район" to "Pecherskyi district", "Печерський" to "Pecherskyi")
 
 private val CityRu = mapOf("Київ" to "Киев", "Запоріжжя" to "Запорожье", "Бровари" to "Бровары", "Львів" to "Львов", "Киев" to "Киев", "Львов" to "Львов", "Бровары" to "Бровары")
 
@@ -178,7 +187,9 @@ data class CityMap(
     /** Широта и долгота начала координат карты (meta.origin); NaN у старых файлов карт. */
     val originLat: Double = Double.NaN, val originLon: Double = Double.NaN,
 ) {
-    val city: String get() = tr(cityUk, cityRu)
+    private val cityEn: String get() = CityEn[cityUk] ?: cityUk
+    private val districtEn: String get() = DistrictEn[districtUk] ?: CityEn[districtUk] ?: districtUk
+    val city: String get() = tr(cityUk, cityRu, cityEn)
     val hasOrigin: Boolean get() = !originLat.isNaN() && !originLon.isNaN()
 
     /** Метры карты → (долгота, широта). Обратное к dm() в collector/maps/gen_city_bin.py. */
@@ -204,7 +215,7 @@ data class CityMap(
         }
         return toLonLat(b.cx, b.cy)
     }
-    val district: String get() = tr(districtUk, districtRu)
+    val district: String get() = tr(districtUk, districtRu, districtEn)
 }
 
 data class Region(val id: String, val name: String, val pathData: String)

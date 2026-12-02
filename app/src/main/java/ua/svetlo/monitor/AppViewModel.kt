@@ -118,6 +118,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 Reminders.reschedule(getApplication(), repo, after)
             // Виджет показывает выбранный адрес — перерисовываем сразу, а не при следующей фоновой проверке.
             if (after.selected != before.selected || after.lang != before.lang) Widget.updateAll(getApplication())
+            // Названия каналов уведомлений в настройках телефона — тоже на языке приложения.
+            if (after.lang != before.lang) { ua.svetlo.monitor.data.I18n.lang = after.lang; Notifications.createChannels(getApplication()) }
         }
     }
 }

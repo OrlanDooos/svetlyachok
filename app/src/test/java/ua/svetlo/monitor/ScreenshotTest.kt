@@ -161,4 +161,14 @@ class ScreenshotTest(private val device: String, private val qualifiers: String)
         snap("4_close")
     }
     @Test fun homeRussian() = shot("home_ru", Routes.Home, on.copy(lang = Lang.Ru))
+    /** Английский: главная, график, «Успею?», «Ещё», карта Украины и Запорожья. */
+    @Test fun homeEnglish() = shot("home_en", Routes.Home, on.copy(lang = Lang.En))
+    @Test fun homeEnglishZp() = shot("home_en_zp", Routes.Home, on.copy(selectedId = "parents", lang = Lang.En))
+    @Test fun scheduleEnglish() = shot("schedule_en", Routes.Schedule, on.copy(lang = Lang.En))
+    @Test fun detailEnglish() = shot("detail_en", "detail", on.copy(lang = Lang.En))
+    @Test fun windowsEnglish() = shot("windows_en", Routes.Windows, on.copy(lang = Lang.En))
+    @Test fun moreEnglish() = shot("more_en", Routes.More, on.copy(lang = Lang.En))
+    @Test fun mapEnglish() = shot("map_en", Routes.Map, on.copy(lang = Lang.En))
+    @Test fun cityEnglish() = shot("city_zp_en", Routes.city(id = "zaporizhzhia"), on.copy(selectedId = "parents", lang = Lang.En))
+    @Test fun onboardingEnglish() = shot("onboarding_en", Routes.Onboarding, Settings(lang = Lang.En))
 }

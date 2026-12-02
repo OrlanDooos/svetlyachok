@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Публикует APK для самообновления приложения (кнопка «Оновити»).
-#   tools/publish_apk.sh svetlyachok-1.15.apk [svetlyachok-1.15-own.apk ...]
+#   tools/publish_apk.sh svitlyachok-1.18.apk [svitlyachok-1.18-own.apk ...]
 # Сборка с «-own» в имени идёт в раздел "own" (ua.svetlo.monitor.own), остальные — в "main".
 # APK и v1/app/update.json кладутся в ветку apk (один коммит без истории, чтобы репозиторий не рос);
 # сборщик (collector/loop.sh) копирует их в ветку data → GitHub Pages. Приложение читает update.json
@@ -28,7 +28,7 @@ for apk in "$@"; do
   code="$(sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" <<<"$badge")"
   name="$(sed -n "s/.*versionName='\([^']*\)'.*/\1/p" <<<"$badge")"
   case "$pkg" in ua.svetlo.monitor.own) ch=own;; ua.svetlo.monitor) ch=main;; *) echo "чужой пакет $pkg" >&2; exit 1;; esac
-  cp "$apk" "$work/v1/app/svetlyachok-$ch.apk"
+  cp "$apk" "$work/v1/app/svitlyachok-$ch.apk"
   CH="$ch" CODE="$code" NAME="$name" SHA="$(sha256sum "$apk" | cut -d' ' -f1)" SIZE="$(stat -c %s "$apk")" \
   python3 - "$work/v1/app/update.json" <<'PY'
 import json, os, sys
@@ -36,7 +36,7 @@ p = sys.argv[1]
 try: d = json.load(open(p))
 except Exception: d = {}
 e = d.get(os.environ["CH"], {})
-e.update(code=int(os.environ["CODE"]), name=os.environ["NAME"], apk=f"svetlyachok-{os.environ['CH']}.apk",
+e.update(code=int(os.environ["CODE"]), name=os.environ["NAME"], apk=f"svitlyachok-{os.environ['CH']}.apk",
          sha256=os.environ["SHA"], size=int(os.environ["SIZE"]))
 note = os.environ.get("SVETLO_APK_NOTE")
 if note is not None: e["notes"] = note

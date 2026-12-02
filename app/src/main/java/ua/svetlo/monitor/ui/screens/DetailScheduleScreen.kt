@@ -74,7 +74,7 @@ import java.time.LocalDateTime
 private fun halfHours(n: Int): String {
     val h = n / 2
     val v = if (n % 2 == 0) "$h" else "$h,5"
-    return tr("$v год", "$v ч")
+    return tr("$v год", "$v ч", "$v h")
 }
 
 /**
@@ -102,21 +102,21 @@ fun DetailScheduleScreen(repo: OutageRepository, s: Settings, now: LocalDateTime
     val offInk = when (mode) { RegionMode.Emergency, RegionMode.Blackout -> Color.White; else -> Color(0xFF3D2C00) }
 
     ScreenColumn(maxWidth = 1100.dp) {
-        BackHeader(tr("Детальний графік", "Детальный график"), "${date.ruDayMonth()} · ${s.selected.cityName}", onBack)
-        Segmented(listOf(tr("Вчора", "Вчера"), tr("Сьогодні", "Сегодня"), tr("Завтра", "Завтра")), day, { day = it }, Modifier.fillMaxWidth())
+        BackHeader(tr("Детальний графік", "Детальный график", "Detailed schedule"), "${date.ruDayMonth()} · ${s.selected.cityName}", onBack)
+        Segmented(listOf(tr("Вчора", "Вчера", "Yesterday"), tr("Сьогодні", "Сегодня", "Today"), tr("Завтра", "Завтра", "Tomorrow")), day, { day = it }, Modifier.fillMaxWidth())
         if (mode == RegionMode.Emergency || mode == RegionMode.Blackout) {
-            Pill(if (mode == RegionMode.Blackout) tr("Зараз графіки не діють: блекаут", "Сейчас графики не действуют: блэкаут") else tr("Аварійні відключення: графік може не діяти", "Аварийные отключения: график может не действовать"),
+            Pill(if (mode == RegionMode.Blackout) tr("Зараз графіки не діють: блекаут", "Сейчас графики не действуют: блэкаут", "Schedules do not apply now: blackout") else tr("Аварійні відключення: графік може не діяти", "Аварийные отключения: график может не действовать", "Emergency outages: the schedule may not apply"),
                 bg = c.redSoft, fg = c.redInk, border = null, dot = Status.Red, blink = true)
         }
         if (!known) {
             SCard(Modifier.fillMaxWidth()) {
                 Text(when (day) {
-                    0 -> tr("Графіка за вчора немає", "Графика за вчера нет")
-                    1 -> tr("Графік на сьогодні ще не опубліковано", "График на сегодня ещё не опубликован")
-                    else -> tr("Графік на завтра ще не опубліковано", "График на завтра ещё не опубликован")
+                    0 -> tr("Графіка за вчора немає", "Графика за вчера нет", "No schedule for yesterday")
+                    1 -> tr("Графік на сьогодні ще не опубліковано", "График на сегодня ещё не опубликован", "Today's schedule has not been published yet")
+                    else -> tr("Графік на завтра ще не опубліковано", "График на завтра ещё не опубликован", "Tomorrow's schedule has not been published yet")
                 }, style = Type.section, color = c.ink)
-                Text(if (day == 2) tr("Обленерго зазвичай публікує його ввечері, ближче до 23:00. Ми перевіряємо кожні 10 хвилин.", "Облэнерго обычно публикует его вечером, ближе к 23:00. Мы проверяем каждые 10 минут.")
-                    else tr("Ми зберігаємо графіки за останній тиждень з моменту, коли почали збирати дані по вашій області.", "Мы храним графики за последнюю неделю с момента, когда начали собирать данные по вашей области."),
+                Text(if (day == 2) tr("Обленерго зазвичай публікує його ввечері, ближче до 23:00. Ми перевіряємо кожні 10 хвилин.", "Облэнерго обычно публикует его вечером, ближе к 23:00. Мы проверяем каждые 10 минут.", "The oblenergo usually publishes it in the evening, around 23:00. We check every 10 minutes.")
+                    else tr("Ми зберігаємо графіки за останній тиждень з моменту, коли почали збирати дані по вашій області.", "Мы храним графики за последнюю неделю с момента, когда начали собирать данные по вашей области.", "We keep schedules for the last week since we started collecting data for your oblast."),
                     style = Type.small, color = c.ink2)
             }
             return@ScreenColumn
@@ -175,12 +175,12 @@ fun DetailScheduleScreen(repo: OutageRepository, s: Settings, now: LocalDateTime
             }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(horizontal = 4.dp)) {
-            LegendItem(Status.Green, tr("Світло є", "Свет есть"))
-            LegendItem(offColor, when (mode) { RegionMode.Emergency -> tr("Відключення (аварійні)", "Отключение (аварийные)"); RegionMode.Blackout -> tr("Відключення (блекаут)", "Отключение (блэкаут)"); else -> tr("Відключення", "Отключение") })
-            LegendItem(offColor.copy(alpha = 0.45f), tr("Можливо", "Возможно"))
+            LegendItem(Status.Green, tr("Світло є", "Свет есть", "Power on"))
+            LegendItem(offColor, when (mode) { RegionMode.Emergency -> tr("Відключення (аварійні)", "Отключение (аварийные)", "Outage (emergency)"); RegionMode.Blackout -> tr("Відключення (блекаут)", "Отключение (блэкаут)", "Outage (blackout)"); else -> tr("Відключення", "Отключение", "Outage") })
+            LegendItem(offColor.copy(alpha = 0.45f), tr("Можливо", "Возможно", "Possible"))
             EarlyLegendItem(offColor)
         }
-        Text(tr("Торкніться черги, щоб побачити її години.", "Нажмите на очередь, чтобы увидеть её часы."), style = Type.caption.copy(fontWeight = FontWeight.Medium), color = c.muted, modifier = Modifier.padding(horizontal = 4.dp))
+        Text(tr("Торкніться черги, щоб побачити її години.", "Нажмите на очередь, чтобы увидеть её часы.", "Tap a queue to see its hours."), style = Type.caption.copy(fontWeight = FontWeight.Medium), color = c.muted, modifier = Modifier.padding(horizontal = 4.dp))
         rows.firstOrNull { it.first == picked }?.second?.let { d -> WindowsCard(picked, picked == mine, d.slots, date, offColor, nowFrac, now) }
     }
 }
@@ -215,7 +215,7 @@ private fun QueueTimeline(slots: List<Slot>, known: Boolean, picked: Boolean, he
     val label = Type.caption.copy(fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
     val onBg = if (picked) Status.Green else if (c.dark) Color(0xFF1E3A2A) else Color(0xFFD7F0E0)
     val off = if (picked) offColor else offColor.copy(alpha = if (c.dark) 0.75f else 0.8f)
-    val desc = tr("Графік черги", "График очереди")
+    val desc = tr("Графік черги", "График очереди", "Queue schedule")
     Canvas(modifier.fillMaxWidth().height(height).semantics { contentDescription = desc }) {
         val r = CornerRadius(if (picked) 9.dp.toPx() else 6.dp.toPx())
         if (!known) {
@@ -274,8 +274,8 @@ private fun WindowsCard(queue: String, mine: Boolean, slots: List<Slot>, date: j
     SCard(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 18.dp, vertical = 14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(tr("Черга $queue", "Очередь $queue") + if (mine) tr(" · ваша", " · ваша") else "", style = Type.section, color = c.ink)
-                Text(tr("Без світла ${formatDuration(offN * 30L)}", "Без света ${formatDuration(offN * 30L)}") + if (maybeN > 0) tr(" · ще ${formatDuration(maybeN * 30L)} можливо", " · ещё ${formatDuration(maybeN * 30L)} возможно") else "",
+                Text(tr("Черга $queue", "Очередь $queue", "Queue $queue") + if (mine) tr(" · ваша", " · ваша", " · yours") else "", style = Type.section, color = c.ink)
+                Text(tr("Без світла ${formatDuration(offN * 30L)}", "Без света ${formatDuration(offN * 30L)}", "No power ${formatDuration(offN * 30L)}") + if (maybeN > 0) tr(" · ще ${formatDuration(maybeN * 30L)} можливо", " · ещё ${formatDuration(maybeN * 30L)} возможно", " · ${formatDuration(maybeN * 30L)} more possible") else "",
                     style = Type.small, color = c.ink2)
             }
         }
@@ -295,8 +295,8 @@ private fun WindowsCard(queue: String, mine: Boolean, slots: List<Slot>, date: j
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(if (current) c.accentSoft else Color.Transparent).padding(horizontal = 6.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(Modifier.width(5.dp).height(22.dp).clip(CircleShape).background(when (st) { Slot.On -> Status.Green; Slot.Off -> offColor; Slot.Maybe -> offColor.copy(alpha = 0.45f) }))
                 Text("${a.hm()} – ${if (r.last == 47) "24:00" else b.hm()}", style = Type.bodyBold.copy(fontFamily = Onest, fontWeight = FontWeight.SemiBold), color = c.ink, modifier = Modifier.width(112.dp))
-                val earlyHint = if (st == Slot.Off && r.last < 47 && slots.getOrElse(r.last + 1) { Slot.On } == Slot.On) tr(" · можуть дати з ${b.minusMinutes(30).hm()}", " · могут дать с ${b.minusMinutes(30).hm()}") else ""
-                Text(when (st) { Slot.On -> tr("світло", "свет"); Slot.Off -> tr("відключення", "отключение"); Slot.Maybe -> tr("можливо", "возможно") } + " · " + halfHours(r.last - r.first + 1) + earlyHint,
+                val earlyHint = if (st == Slot.Off && r.last < 47 && slots.getOrElse(r.last + 1) { Slot.On } == Slot.On) tr(" · можуть дати з ${b.minusMinutes(30).hm()}", " · могут дать с ${b.minusMinutes(30).hm()}", " · may come back from ${b.minusMinutes(30).hm()}") else ""
+                Text(when (st) { Slot.On -> tr("світло", "свет", "power"); Slot.Off -> tr("відключення", "отключение", "outage"); Slot.Maybe -> tr("можливо", "возможно", "possible") } + " · " + halfHours(r.last - r.first + 1) + earlyHint,
                     style = if (current) Type.smallBold else Type.small, color = if (current) c.accent else c.ink2, modifier = Modifier.weight(1f), maxLines = 1)
             }
         }

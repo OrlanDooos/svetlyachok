@@ -24,34 +24,39 @@ interface OutageRepository {
 }
 
 fun java.time.DayOfWeek.ruShort(): String = when (this) {
-    java.time.DayOfWeek.MONDAY -> tr("Пн", "Пн"); java.time.DayOfWeek.TUESDAY -> tr("Вт", "Вт"); java.time.DayOfWeek.WEDNESDAY -> tr("Ср", "Ср")
-    java.time.DayOfWeek.THURSDAY -> tr("Чт", "Чт"); java.time.DayOfWeek.FRIDAY -> tr("Пт", "Пт"); java.time.DayOfWeek.SATURDAY -> tr("Сб", "Сб")
-    java.time.DayOfWeek.SUNDAY -> tr("Нд", "Вс")
+    java.time.DayOfWeek.MONDAY -> tr("Пн", "Пн", "Mon"); java.time.DayOfWeek.TUESDAY -> tr("Вт", "Вт", "Tue"); java.time.DayOfWeek.WEDNESDAY -> tr("Ср", "Ср", "Wed")
+    java.time.DayOfWeek.THURSDAY -> tr("Чт", "Чт", "Thu"); java.time.DayOfWeek.FRIDAY -> tr("Пт", "Пт", "Fri"); java.time.DayOfWeek.SATURDAY -> tr("Сб", "Сб", "Sat")
+    java.time.DayOfWeek.SUNDAY -> tr("Нд", "Вс", "Sun")
 }
 
 fun java.time.DayOfWeek.ruLong(): String = when (this) {
-    java.time.DayOfWeek.MONDAY -> tr("Понеділок", "Понедельник"); java.time.DayOfWeek.TUESDAY -> tr("Вівторок", "Вторник"); java.time.DayOfWeek.WEDNESDAY -> tr("Середа", "Среда")
-    java.time.DayOfWeek.THURSDAY -> tr("Четвер", "Четверг"); java.time.DayOfWeek.FRIDAY -> tr("П'ятниця", "Пятница"); java.time.DayOfWeek.SATURDAY -> tr("Субота", "Суббота")
-    java.time.DayOfWeek.SUNDAY -> tr("Неділя", "Воскресенье")
+    java.time.DayOfWeek.MONDAY -> tr("Понеділок", "Понедельник", "Monday"); java.time.DayOfWeek.TUESDAY -> tr("Вівторок", "Вторник", "Tuesday"); java.time.DayOfWeek.WEDNESDAY -> tr("Середа", "Среда", "Wednesday")
+    java.time.DayOfWeek.THURSDAY -> tr("Четвер", "Четверг", "Thursday"); java.time.DayOfWeek.FRIDAY -> tr("П'ятниця", "Пятница", "Friday"); java.time.DayOfWeek.SATURDAY -> tr("Субота", "Суббота", "Saturday")
+    java.time.DayOfWeek.SUNDAY -> tr("Неділя", "Воскресенье", "Sunday")
 }
 
 private val MonthsRu = listOf("января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря")
+private val MonthsEn = listOf("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
 private val MonthsUk = listOf("січня", "лютого", "березня", "квітня", "травня", "червня", "липня", "серпня", "вересня", "жовтня", "листопада", "грудня")
-fun LocalDate.ruDayMonth() = "$dayOfMonth ${(if (I18n.lang == Lang.Uk) MonthsUk else MonthsRu)[monthValue - 1]}"
+fun LocalDate.ruDayMonth() = when (I18n.lang) {
+    Lang.Uk -> "$dayOfMonth ${MonthsUk[monthValue - 1]}"
+    Lang.Ru -> "$dayOfMonth ${MonthsRu[monthValue - 1]}"
+    Lang.En -> "$dayOfMonth ${MonthsEn[monthValue - 1]}"
+}
 
 fun formatDuration(minutes: Long): String {
     val h = minutes / 60; val m = minutes % 60
     return when {
-        h == 0L -> tr("$m хв", "$m мин")
-        m == 0L -> tr("$h год", "$h ч")
-        else -> tr("$h год $m хв", "$h ч $m мин")
+        h == 0L -> tr("$m хв", "$m мин", "$m min")
+        m == 0L -> tr("$h год", "$h ч", "$h h")
+        else -> tr("$h год $m хв", "$h ч $m мин", "$h h $m min")
     }
 }
 
 fun formatShort(minutes: Int?): String {
     if (minutes == null) return "—"
     val h = minutes / 60; val m = minutes % 60
-    return if (h == 0) tr("$m хв", "$m м") else tr("$h год %02d хв", "$h ч %02d м").format(m)
+    return if (h == 0) tr("$m хв", "$m м", "$m m") else tr("$h год %02d хв", "$h ч %02d м", "$h h %02d m").format(m)
 }
 
 fun between(a: LocalDateTime, b: LocalDateTime) = Duration.between(a, b).toMinutes().coerceAtLeast(0)

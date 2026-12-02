@@ -115,10 +115,10 @@ object Routes {
 private data class Tab(val route: String, val title: String, val icon: ImageVector, val matches: Set<String>)
 
 private val Tabs: List<Tab> get() = listOf(
-    Tab(Routes.Home, tr("Головна", "Главная"), Icons.Rounded.Home, setOf(Routes.Home)),
-    Tab(Routes.Map, tr("Мапа", "Карта"), Icons.Rounded.Map, setOf(Routes.Map, Routes.City, Routes.Area)),
-    Tab(Routes.Schedule, tr("Графік", "График"), Icons.Rounded.CalendarMonth, setOf(Routes.Schedule, Routes.Windows, Routes.Detail)),
-    Tab(Routes.More, tr("Ще", "Ещё"), Icons.Rounded.Tune, setOf(Routes.More, Routes.Addresses, Routes.Notif, Routes.Sources, Routes.Widgets, Routes.Feedback)),
+    Tab(Routes.Home, tr("Головна", "Главная", "Home"), Icons.Rounded.Home, setOf(Routes.Home)),
+    Tab(Routes.Map, tr("Мапа", "Карта", "Map"), Icons.Rounded.Map, setOf(Routes.Map, Routes.City, Routes.Area)),
+    Tab(Routes.Schedule, tr("Графік", "График", "Schedule"), Icons.Rounded.CalendarMonth, setOf(Routes.Schedule, Routes.Windows, Routes.Detail)),
+    Tab(Routes.More, tr("Ще", "Ещё", "More"), Icons.Rounded.Tune, setOf(Routes.More, Routes.Addresses, Routes.Notif, Routes.Sources, Routes.Widgets, Routes.Feedback)),
 )
 
 /** Высота нижней панели вместе с системной навигацией (меряется при отрисовке; крупный шрифт делает её выше). */
