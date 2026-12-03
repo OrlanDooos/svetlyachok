@@ -101,9 +101,10 @@ object Reminders {
         if (!s.onboarded) { prefs.edit().putStringSet("ids", ids).apply(); return }
         val now = LocalDateTime.now(DataSource.Kyiv)
         var code = 1000
-        fun add(at: LocalDateTime, title: String?, text: String?, silent: Boolean) {
-            set(ctx, am, code, at, title, text, silent); ids += code.toString(); code++
+        fun add(at: LocalDateTime, r: Reminder?, silent: Boolean) {
+            set(ctx, am, code, at, r, silent); ids += code.toString(); code++
         }
+        val fired = prefs.getStringSet("fired", emptySet())!!
         s.addresses.forEach { a ->
             val mode = repo.summary(a.region)?.mode ?: RegionMode.Unknown
             // При аварийных график показываем, значит и напоминаем по нему (с пометкой). При блэкауте графиков нет.
@@ -112,28 +113,29 @@ object Reminders {
             val windows = offWindows(repo, a.region, a.queue, now).take(4)
             windows.forEach { w ->
                 val who = "${a.labelName} · ${tr("черга", "очередь", "queue")} ${a.queue}"
-                if (s.remindMinutes > 0) {
+                if (s.remindMinutes > 0 && w.start.isAfter(now)) {
+                    val key = "${a.id}|${a.queue}|${w.start}"
                     val at = w.start.minusMinutes(s.remindMinutes.toLong())
-                    if (at.isAfter(now)) {
-                        val title = if (w.maybe) tr("Через ${s.remindMinutes} хв можливе відключення", "Через ${s.remindMinutes} мин возможно отключение", "Possible outage in ${s.remindMinutes} min")
-                            else tr("Через ${s.remindMinutes} хв відключать світло", "Через ${s.remindMinutes} мин отключат свет", "Power goes off in ${s.remindMinutes} min")
-                        add(at, title, "$who. ${if (w.maybe) tr("Можливе відключення", "Возможное отключение", "Possible outage") else tr("Відключення", "Отключение", "Outage")} ${w.start.hm()}–${w.end.hm()}.$note", quiet(s, at))
+                    // Время напоминания уже прошло (график вышел или изменился позже, телефон был выключен) —
+                    // напоминаем сразу, но один раз: Sync пересобирает будильники каждые 15 минут.
+                    val fireAt = if (at.isAfter(now)) at else if (key !in fired) now.plusSeconds(5) else null
+                    if (fireAt != null) {
+                        add(fireAt, Reminder(Reminder.BEFORE, key, w.start, w.end, w.maybe, who, note, s.lang), quiet(s, fireAt))
                     }
                 }
                 if (s.notifyPowerBack && !w.maybe && w.end.isAfter(now)) {
-                    add(w.end, tr("Світло мають увімкнути", "Свет должны включить", "Power should be back"),
-                        "$who. ${tr("За графіком відключення закінчилось о", "По графику отключение закончилось в", "Scheduled outage ended at")} ${w.end.hm()}.$note", quiet(s, w.end))
+                    add(w.end, Reminder(Reminder.BACK, "", w.start, w.end, false, who, note, s.lang), quiet(s, w.end))
                 }
             }
         }
         // Виджет перекрашиваем ровно на границах окон выбранного адреса (без уведомления).
         val sel = s.selected
         offWindows(repo, sel.region, sel.queue, now).take(4).forEach { w ->
-            if (w.start.isAfter(now)) add(w.start, null, null, true)
-            if (w.end.isAfter(now)) add(w.end, null, null, true)
+            if (w.start.isAfter(now)) add(w.start, null, true)
+            if (w.end.isAfter(now)) add(w.end, null, true)
         }
         // И в полночь: меняется «сьогодні».
-        add(now.toLocalDate().plusDays(1).atStartOfDay().plusMinutes(1), null, null, true)
+        add(now.toLocalDate().plusDays(1).atStartOfDay().plusMinutes(1), null, true)
         prefs.edit().putStringSet("ids", ids).apply()
     }
 
@@ -155,20 +157,88 @@ object Reminders {
         return out.filter { it.end.isAfter(now) }
     }
 
-    private fun set(ctx: Context, am: AlarmManager, code: Int, at: LocalDateTime, title: String?, text: String?, silent: Boolean) {
+    private fun set(ctx: Context, am: AlarmManager, code: Int, at: LocalDateTime, r: Reminder?, silent: Boolean) {
         val i = Intent(ctx, AlarmReceiver::class.java).putExtra("silent", silent).putExtra("id", code)
-        if (title != null) i.putExtra("title", title).putExtra("text", text ?: "")
+        r?.put(i)
         val pi = PendingIntent.getBroadcast(ctx, code, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val t = at.atZone(DataSource.Kyiv).toInstant().toEpochMilli()
-        // Окно в 2 минуты: точные будильники требуют особого разрешения, а точность до минуты здесь не нужна.
-        am.setWindow(AlarmManager.RTC_WAKEUP, t - 60_000, 120_000, pi)
+        when {
+            // Перекраска виджета: точность не нужна, будить телефон ради неё не стоит.
+            r == null -> am.setWindow(AlarmManager.RTC, t - 60_000, 120_000, pi)
+            // Напоминания — точно и даже в режиме сна (Doze). Раньше стоял setWindow: в Doze такой будильник
+            // откладывается до ближайшего «окна обслуживания» или пока не включат экран, и «через 15 хв»
+            // приходило уже после начала отключения.
+            canExact(am) -> am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, t, pi)
+            // Точные будильники запрещены пользователем (Android 12) — хотя бы разрешаем срабатывание во сне.
+            else -> am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, t, pi)
+        }
+    }
+
+    private fun canExact(am: AlarmManager) = Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()
+
+    /** Напоминание о начале отключения сработало: больше не повторяем его сразу при пересборке будильников. */
+    fun markFired(ctx: Context, key: String) {
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val today = LocalDateTime.now(DataSource.Kyiv).toLocalDate()
+        // Ключ «адрес|начало окна»; старше вчерашнего дня — выбрасываем.
+        val keep = prefs.getStringSet("fired", emptySet())!!.filter { k ->
+            runCatching { !LocalDateTime.parse(k.substringAfterLast('|')).toLocalDate().isBefore(today.minusDays(1)) }.getOrDefault(false)
+        }.toSet()
+        prefs.edit().putStringSet("fired", keep + key).apply()
+    }
+}
+
+/**
+ * Напоминание об окне отключения. Текст собирается в момент срабатывания: если будильник всё же опоздал,
+ * пишем не «через 15 хв», а сколько осталось на самом деле или что отключение уже началось.
+ */
+data class Reminder(val kind: String, val key: String, val start: LocalDateTime, val end: LocalDateTime, val maybe: Boolean, val who: String, val note: String, val lang: ua.svetlo.monitor.data.Lang) {
+    fun put(i: Intent) {
+        i.putExtra("kind", kind).putExtra("key", key).putExtra("start", start.toString()).putExtra("end", end.toString())
+            .putExtra("maybe", maybe).putExtra("who", who).putExtra("note", note).putExtra("lang", lang.name)
+    }
+
+    /** Заголовок и текст на момент [now]; null — показывать уже нечего (окно закончилось). */
+    fun text(now: LocalDateTime): Pair<String, String>? {
+        I18n.lang = lang
+        val span = "${start.hm()}–${end.hm()}"
+        if (kind == BACK) return tr("Світло мають увімкнути", "Свет должны включить", "Power should be back") to
+            "$who. ${tr("За графіком відключення закінчилось о", "По графику отключение закончилось в", "Scheduled outage ended at")} ${end.hm()}.$note"
+        if (!now.isBefore(end)) return null
+        val what = if (maybe) tr("Можливе відключення", "Возможное отключение", "Possible outage") else tr("Відключення", "Отключение", "Outage")
+        // Округляем до минуты: точный будильник срабатывает на несколько секунд позже.
+        val mins = (java.time.Duration.between(now, start).seconds + 30) / 60
+        if (mins <= 0) {
+            val title = if (maybe) tr("Можливе відключення вже почалося", "Возможное отключение уже началось", "Possible outage has started")
+                else tr("Світло вже мали відключити", "Свет уже должны были отключить", "Power should be off now")
+            return title to "$who. $what $span ${tr("за графіком почалося о", "по графику началось в", "started at")} ${start.hm()}.$note"
+        }
+        val title = if (maybe) tr("Через $mins хв можливе відключення", "Через $mins мин возможно отключение", "Possible outage in $mins min")
+            else tr("Через $mins хв відключать світло", "Через $mins мин отключат свет", "Power goes off in $mins min")
+        return title to "$who. $what $span.$note"
+    }
+
+    companion object {
+        const val BEFORE = "before"
+        const val BACK = "back"
+        fun from(i: Intent): Reminder? {
+            val kind = i.getStringExtra("kind") ?: return null
+            return runCatching {
+                Reminder(kind, i.getStringExtra("key") ?: "", LocalDateTime.parse(i.getStringExtra("start")), LocalDateTime.parse(i.getStringExtra("end")),
+                    i.getBooleanExtra("maybe", false), i.getStringExtra("who") ?: "", i.getStringExtra("note") ?: "",
+                    ua.svetlo.monitor.data.Lang.valueOf(i.getStringExtra("lang") ?: "Uk"))
+            }.getOrNull()
+        }
     }
 }
 
 class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
-        intent.getStringExtra("title")?.let { title ->
-            Notifications.show(ctx, intent.getIntExtra("id", 1), Notifications.REMIND, title, intent.getStringExtra("text") ?: "", intent.getBooleanExtra("silent", false))
+        Reminder.from(intent)?.let { r ->
+            if (r.kind == Reminder.BEFORE && r.key.isNotEmpty()) Reminders.markFired(ctx, r.key)
+            r.text(LocalDateTime.now(DataSource.Kyiv))?.let { (title, text) ->
+                Notifications.show(ctx, intent.getIntExtra("id", 1), Notifications.REMIND, title, text, intent.getBooleanExtra("silent", false))
+            }
         }
         Widget.updateAll(ctx)
     }

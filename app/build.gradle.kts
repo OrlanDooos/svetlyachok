@@ -16,8 +16,8 @@ android {
         applicationId = "ua.svetlo.monitor"
         minSdk = 26
         targetSdk = 35
-        versionCode = 43
-        versionName = "1.18"
+        versionCode = 44
+        versionName = "1.18.1"
         // Сборка «только наши данные» (-Psvetlo.ownData=true): без подложки и адресов Visicom, без карты с нашего
         // сервера (там адреса из базы Visicom) — только OSM, списки облэнерго и отметки жителей. Ставится рядом с основной.
         if (ownData) { applicationId = "ua.svetlo.monitor.own"; versionNameSuffix = "-own" }
