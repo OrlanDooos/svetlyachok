@@ -390,14 +390,7 @@ fun NotifScreen(s: Settings, onBack: () -> Unit, update: ((Settings) -> Settings
     val ctx = LocalContext.current
     ScreenColumn {
         BackHeader(tr("Сповіщення", "Уведомления", "Notifications"), tr("Для всіх адрес", "Для всех адресов", "For all addresses"), onBack)
-        if (!ua.svetlo.monitor.notify.Notifications.allowed(ctx)) {
-            SCard(Modifier.fillMaxWidth(), color = c.yellowSoft) {
-                Text(tr("Сповіщення вимкнені в налаштуваннях телефона", "Уведомления выключены в настройках телефона", "Notifications are turned off in phone settings"), style = Type.bodyBold, color = c.yellowInk)
-                PrimaryButton(tr("Відкрити налаштування", "Открыть настройки", "Open settings"), {
-                    runCatching { ctx.startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, ctx.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                }, Modifier.fillMaxWidth())
-            }
-        }
+        ua.svetlo.monitor.ui.components.ReliabilityCard(always = true)
         SCard(Modifier.fillMaxWidth()) {
             Text(tr("Нагадати до відключення", "Напомнить до отключения", "Remind before an outage"), style = Type.section, color = c.ink)
             val opts = listOf(0, 5, 15, 30, 60)
@@ -413,8 +406,8 @@ fun NotifScreen(s: Settings, onBack: () -> Unit, update: ((Settings) -> Settings
             Box(Modifier.fillMaxWidth().height(1.dp).background(c.divider))
             ToggleRow(tr("Тихі години 23:00–07:00", "Тихие часы 23:00–07:00", "Quiet hours 23:00–07:00"), tr("Без звуку, крім аварійних", "Без звука, кроме аварийных", "Silent, except emergency"), s.quietNight, { v -> update { it.copy(quietNight = v) } })
         }
-        Text(tr("Графіки перевіряємо приблизно кожні 15 хвилин. Android може відкладати перевірку, якщо телефон в режимі економії енергії.",
-            "Графики проверяем примерно каждые 15 минут. Android может откладывать проверку, если телефон в режиме экономии энергии.", "We check schedules about every 15 minutes. Android may delay the check if the phone is in battery saver mode."), style = Type.caption.copy(fontWeight = FontWeight.Medium), color = c.muted)
+        Text(tr("Нагадування ставимо точним будильником, вони спрацьовують і коли телефон спить. Графіки перевіряємо кожні 15 хвилин.",
+            "Напоминания ставим точным будильником, они срабатывают и когда телефон спит. Графики проверяем каждые 15 минут.", "Reminders use exact alarms and fire even when the phone is asleep. We check schedules every 15 minutes."), style = Type.caption.copy(fontWeight = FontWeight.Medium), color = c.muted)
     }
 }
 

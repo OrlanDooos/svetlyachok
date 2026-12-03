@@ -125,6 +125,7 @@ fun HomeScreen(
         AddressChips(s, onSelect)
         StatusChips(s, state, onRefresh)
         ua.svetlo.monitor.ui.components.UpdateBanner()
+        if (s.remindMinutes > 0 || s.notifyPowerBack) ua.svetlo.monitor.ui.components.ReliabilityCard()
     }
     val status: @Composable () -> Unit = { StatusCard(state, now, supported, s.selected.queue) }
     val todayCard: @Composable () -> Unit = {

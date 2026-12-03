@@ -93,7 +93,15 @@ fun OnboardingScreen(repo: OutageRepository, s: Settings, onLang: (Lang) -> Unit
     val w = LocalWindow.current
     val picked: Address? = region?.let { r -> queue?.let { q -> Address("home", "Дім", house ?: "", repo.addresses(r)?.placeOf(house) ?: LiveRepository.RegionCity[r] ?: "", r, q) } }
     val finish = { picked?.let(onDone) ?: Unit }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { finish() }
+    val ctx = LocalContext.current
+    // После уведомлений просим не ограничивать работу в фоне: иначе Samsung/Xiaomi и др. откладывают напоминания.
+    val battery = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { finish() }
+    val askBattery = {
+        if (ua.svetlo.monitor.notify.Reliability.batteryUnrestricted(ctx)) finish()
+        else runCatching { battery.launch(ua.svetlo.monitor.notify.Reliability.batteryIntent(ctx)) }.onFailure { finish() }
+        Unit
+    }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { askBattery() }
     val page = pager.currentPage
     val go = { p: Int -> scope.launch { pager.animateScrollToPage(p) }; Unit }
 
@@ -131,7 +139,7 @@ fun OnboardingScreen(repo: OutageRepository, s: Settings, onLang: (Lang) -> Unit
             if (!ready) return@PrimaryButton
             if (page < pages - 1) go(page + 1)
             else if (Build.VERSION.SDK_INT >= 33) permission.launch(Manifest.permission.POST_NOTIFICATIONS)
-            else finish()
+            else askBattery()
         }, Modifier.widthIn(max = 560.dp).fillMaxWidth().heightIn(min = 56.dp), bg = if (ready) c.accent else c.track, fg = if (ready) c.onAccent else c.muted)
         if (page == pages - 1) Text(tr("Не зараз", "Не сейчас", "Not now"), style = Type.bodyBold, color = c.muted,
             modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { finish() }.padding(12.dp))
