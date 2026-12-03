@@ -304,6 +304,7 @@ ADDR_SOURCES = {
 }
 
 
+KEEP_VER = 1  # версия логики keep_missing: файл другой версии пересобирается сразу
 KEEP_DAYS = 30  # столько держим дом, пропавший из официальных списков, с его последней официальной подочередью
 
 
@@ -389,7 +390,8 @@ def update(out_dir, now, log=print, max_age_hours=24):
             try:
                 old = json.load(open(path))
                 age = now - dt.datetime.fromisoformat(old["generatedAt"])
-                if age < dt.timedelta(hours=max_age_hours):
+                # Файл, собранный до keep_missing (без отметки keep), пересобираем сразу — вернуть дома из снимка.
+                if age < dt.timedelta(hours=max_age_hours) and (rid != "zaporizhia" or old.get("keep") == KEEP_VER):
                     continue
             except Exception:
                 pass
@@ -404,6 +406,7 @@ def update(out_dir, now, log=print, max_age_hours=24):
                 body.update(res[2])
             # Город Запоріжжя: таблицы правят вручную и иногда опустошают — не теряем дома (см. keep_missing).
             if rid == "zaporizhia":
+                body["keep"] = KEEP_VER
                 missing = keep_missing(streets, with_baseline(old, rid), now.date().isoformat(), log)
                 if missing:
                     body["missing"] = missing
