@@ -344,6 +344,40 @@ def keep_missing(streets, old, today, log=print):
     return missing
 
 
+BASELINE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "addr_baseline")
+
+
+def with_baseline(old, rid):
+    """Прошлый файл + снимок списков из репозитория (addr_baseline/{rid}.json, официальные таблицы на дату снимка).
+
+    Снимок нужен, если прошлый файл уже успел «похудеть» до того, как заработал keep_missing:
+    дома из снимка, которых нет в прошлом файле, считаются пропавшими с даты снимка.
+    """
+    path = os.path.join(BASELINE_DIR, f"{rid}.json")
+    try:
+        if os.path.exists(path):
+            base = json.load(open(path))
+        else:  # loop.sh берёт из main только .py — снимок читаем из репозитория по сети
+            base = json.loads(_get(f"https://raw.githubusercontent.com/OrlanDooos/svetlyachok/main/collector/addr_baseline/{rid}.json"))
+    except Exception:
+        return old
+    since = base["generatedAt"][:10]
+    out = {"streets": {k: {"n": v.get("n", k), "q": dict(v.get("q", {})), **({"all": v["all"]} if v.get("all") else {})}
+                       for k, v in ((old or {}).get("streets") or {}).items()},
+           "missing": {k: dict(v) for k, v in ((old or {}).get("missing") or {}).items()}}
+    have = {k: {h for hs in v["q"].values() for h in hs.split("|")} for k, v in out["streets"].items()}
+    for key, s in base["streets"].items():
+        for qs, hs in s.get("q", {}).items():
+            for h in hs.split("|"):
+                if not h or h in have.get(key, ()):
+                    continue
+                st = out["streets"].setdefault(key, {"n": s.get("n", key), "q": {}})
+                st["q"][qs] = f"{st['q'][qs]}|{h}" if st["q"].get(qs) else h
+                have.setdefault(key, set()).add(h)
+                out["missing"].setdefault(key, {}).setdefault(h, since)
+    return out
+
+
 def update(out_dir, now, log=print, max_age_hours=24):
     """Обновляет файлы адресов не чаще раза в сутки: списки меняются редко."""
     d = os.path.join(out_dir, "v1", "addr")
@@ -370,7 +404,7 @@ def update(out_dir, now, log=print, max_age_hours=24):
                 body.update(res[2])
             # Город Запоріжжя: таблицы правят вручную и иногда опустошают — не теряем дома (см. keep_missing).
             if rid == "zaporizhia":
-                missing = keep_missing(streets, old, now.date().isoformat(), log)
+                missing = keep_missing(streets, with_baseline(old, rid), now.date().isoformat(), log)
                 if missing:
                     body["missing"] = missing
             json.dump(body, open(path, "w"), ensure_ascii=False, separators=(",", ":"))
