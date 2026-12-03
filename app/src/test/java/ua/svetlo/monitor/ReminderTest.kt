@@ -44,3 +44,23 @@ class ReminderTest {
         assertEquals(r, Reminder.from(i))
     }
 }
+
+/** Проверка графика во сне: точный будильник каждые 15 минут, переживает перезагрузку. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = android.app.Application::class)
+class CheckAlarmTest {
+    @Test fun checkAlarmIsExactAndRepeats() {
+        val ctx = org.robolectric.RuntimeEnvironment.getApplication()
+        val am = ctx.getSystemService(android.app.AlarmManager::class.java)
+        val sh = org.robolectric.Shadows.shadowOf(am)
+        ua.svetlo.monitor.notify.Reliability.armCheck(ctx, force = false)
+        val a = sh.peekNextScheduledAlarm()!!
+        assertTrue(a.isAllowWhileIdle)
+        assertEquals(android.app.AlarmManager.RTC_WAKEUP, a.type)
+        val delta = a.triggerAtTime - System.currentTimeMillis()
+        assertTrue("$delta", delta in 14 * 60_000L..15 * 60_000L + 1000)
+        // Повторный вызов без force не сдвигает уже стоящую проверку.
+        ua.svetlo.monitor.notify.Reliability.armCheck(ctx, force = false)
+        assertEquals(1, sh.scheduledAlarms.size)
+    }
+}

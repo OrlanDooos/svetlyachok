@@ -33,6 +33,7 @@ open class SvetloApp : Application() {
         super.onCreate()
         Notifications.createChannels(this)
         RefreshWorker.schedule(this)
+        ua.svetlo.monitor.notify.Reliability.armCheck(this, force = false)
     }
 }
 

@@ -21,6 +21,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import ua.svetlo.monitor.MainActivity
 import ua.svetlo.monitor.R
@@ -74,6 +75,7 @@ object Notifications {
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(open).setAutoCancel(true)
             .setSilent(silent)
+            .setCategory(if (channel == REMIND) NotificationCompat.CATEGORY_REMINDER else null)
             .setPriority(if (channel == CHANGES || channel == UPDATES) NotificationCompat.PRIORITY_DEFAULT else NotificationCompat.PRIORITY_HIGH)
             .build()
         try { NotificationManagerCompat.from(ctx).notify(id, n) } catch (_: SecurityException) {}
@@ -137,6 +139,7 @@ object Reminders {
         // И в полночь: меняется «сьогодні».
         add(now.toLocalDate().plusDays(1).atStartOfDay().plusMinutes(1), null, true)
         prefs.edit().putStringSet("ids", ids).apply()
+        Reliability.armCheck(ctx, force = false)
     }
 
     /** Окна отключений (и «можливо») по графику на сегодня и завтра, начиная с текущего. */
@@ -244,11 +247,19 @@ class AlarmReceiver : BroadcastReceiver() {
     }
 }
 
-/** После перезагрузки телефона будильники пропадают — ставим заново. */
+/**
+ * После перезагрузки, обновления приложения, смены времени или разрешения на точные будильники: будильники
+ * пропадают или сдвигаются — ставим заново сразу из сохранённых графиков (без сети), потом проверяем свежие.
+ */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         RefreshWorker.schedule(ctx)
         RefreshWorker.runOnce(ctx)
+        Reliability.armCheck(ctx, force = true)
+        val pending = goAsync()
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            try { runCatching { Reliability.rescheduleLocal(ctx) } } finally { pending.finish() }
+        }
     }
 }
 
