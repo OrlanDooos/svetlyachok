@@ -304,6 +304,46 @@ ADDR_SOURCES = {
 }
 
 
+KEEP_DAYS = 30  # столько держим дом, пропавший из официальных списков, с его последней официальной подочередью
+
+
+def keep_missing(streets, old, today, log=print):
+    """Дома, которые были в прошлом файле, но пропали из свежих списков, оставляем с последней официальной подочередью.
+
+    Таблицы Запоріжжяобленерго правят вручную: 02.12 таблицы 4.2 и 5.2 стали пустыми (остался заголовок),
+    03.12 из 3.2 пропала половина домов — при этом графики для этих подочередей публикуются как раньше.
+    Дом физически никуда не делся, а на карте он становился серым. Поэтому дом пропадает из нашего файла,
+    только если он KEEP_DAYS дней подряд отсутствует в списках. Если дом появился в другой подочереди —
+    берём новую (официальную) сразу. Возвращает {улица: {дом: дата, с которой дома нет в списках}}.
+    """
+    if not old or not old.get("streets"):
+        return {}
+    prev_missing = old.get("missing") or {}
+    cutoff = (dt.date.fromisoformat(today) - dt.timedelta(days=KEEP_DAYS)).isoformat()
+    fresh = {k: {h for hs in v["q"].values() for h in hs.split("|")} for k, v in streets.items()}
+    missing, kept, dropped = {}, 0, 0
+    for key, s in old["streets"].items():
+        for qs, hs in s.get("q", {}).items():
+            for h in hs.split("|"):
+                if not h or h in fresh.get(key, ()):
+                    continue
+                since = (prev_missing.get(key) or {}).get(h, today)
+                if since < cutoff:
+                    dropped += 1
+                    continue
+                st = streets.setdefault(key, {"n": s.get("n", key), "q": {}})
+                q = st["q"]
+                q[qs] = f"{q[qs]}|{h}" if q.get(qs) else h
+                fresh.setdefault(key, set()).add(h)
+                missing.setdefault(key, {})[h] = since
+                kept += 1
+            if s.get("all") and key not in streets:
+                streets[key] = s
+    if kept or dropped:
+        log(f"  пропали из списков: {kept} домов оставлены с последней подочередью, {dropped} убраны (>{KEEP_DAYS} дн.)")
+    return missing
+
+
 def update(out_dir, now, log=print, max_age_hours=24):
     """Обновляет файлы адресов не чаще раза в сутки: списки меняются редко."""
     d = os.path.join(out_dir, "v1", "addr")
@@ -328,6 +368,11 @@ def update(out_dir, now, log=print, max_age_hours=24):
                     "streets": streets, "aliases": aliases}
             if len(res) > 2:
                 body.update(res[2])
+            # Город Запоріжжя: таблицы правят вручную и иногда опустошают — не теряем дома (см. keep_missing).
+            if rid == "zaporizhia":
+                missing = keep_missing(streets, old, now.date().isoformat(), log)
+                if missing:
+                    body["missing"] = missing
             json.dump(body, open(path, "w"), ensure_ascii=False, separators=(",", ":"))
             log(f"  ok: улиц {len(streets)}, домов {sum(len(v.split('|')) for s in streets.values() for v in s['q'].values())}")
         except Exception as e:
