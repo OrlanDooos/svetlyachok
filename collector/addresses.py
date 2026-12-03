@@ -98,6 +98,12 @@ def zaporizhia_city(log=print):
     streets, aliases = {}, {}
     for sid, queue in ZOE_CITY.items():
         rows = list(csv.reader(io.StringIO(fetch_sheet(sid))))
+        # Таблицы заполняются формулой из другой таблицы облэнерго; пока она считается, в A3 стоит
+        # «Оновлення даних...» и домов нет (4.2 и 5.2 так висели со 2 декабря). Это не «дома убрали»:
+        # пропускаем таблицу, дома из неё сохраняет keep_missing, а через час читаем снова.
+        if any("Оновлення даних" in c for r in rows[2:5] for c in r):
+            log(f"  {queue}: таблица ещё обновляется («Оновлення даних...») — берём прошлые дома")
+            continue
         title = " ".join(rows[0]) if rows else ""
         m = re.search(r"(\d)\s*черга\s*(\d)\s*підчерга", title)
         if not m or f"{m.group(1)}.{m.group(2)}" != queue or "Запоріжжя" not in title:
@@ -391,7 +397,9 @@ def update(out_dir, now, log=print, max_age_hours=24):
                 old = json.load(open(path))
                 age = now - dt.datetime.fromisoformat(old["generatedAt"])
                 # Файл, собранный до keep_missing (без отметки keep), пересобираем сразу — вернуть дома из снимка.
-                if age < dt.timedelta(hours=max_age_hours) and (rid != "zaporizhia" or old.get("keep") == KEEP_VER):
+                # Запоріжжя читаем раз в час: таблицы облэнерго бывают недосчитаны, ловим момент, когда они полные.
+                hours = 1 if rid == "zaporizhia" else max_age_hours
+                if age < dt.timedelta(hours=hours) and (rid != "zaporizhia" or old.get("keep") == KEEP_VER):
                     continue
             except Exception:
                 pass
