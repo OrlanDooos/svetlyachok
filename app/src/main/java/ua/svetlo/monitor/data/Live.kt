@@ -127,10 +127,13 @@ class ScheduleStore(private val dir: File) {
         addr[region]
     }
 
-    /** Скачивает списки адресов, если копия старше суток. Списки меняются редко, файл ~230 КБ. */
+    /**
+     * Скачивает списки адресов, если копия старше часа. Раньше — раз в сутки, но таблицы облэнерго правят часто
+     * (Запоріжжя 04.12: вернули 15 тыс. домов), и дома на карте оставались серыми до суток. Файл ~400 КБ.
+     */
     suspend fun refreshAddresses(region: String): Unit = withContext(Dispatchers.IO) {
         val f = File(dir, "addr/$region.json")
-        if (f.exists() && System.currentTimeMillis() - f.lastModified() < 24 * 3600_000L) return@withContext
+        if (f.exists() && System.currentTimeMillis() - f.lastModified() < 3600_000L) return@withContext
         runCatching {
             val body = download("addr/$region.json")
             AddressIndex.parse(body)

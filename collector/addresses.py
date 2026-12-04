@@ -98,6 +98,12 @@ def zaporizhia_city(log=print):
     streets, aliases = {}, {}
     for sid, queue in ZOE_CITY.items():
         rows = list(csv.reader(io.StringIO(fetch_sheet(sid))))
+        # Таблицы заполняются формулой из другой таблицы облэнерго; пока она считается, в A3 стоит
+        # «Оновлення даних...» и домов нет (4.2 и 5.2 так висели со 2 декабря). Это не «дома убрали»:
+        # пропускаем таблицу, дома из неё сохраняет keep_missing, а через час читаем снова.
+        if any("Оновлення даних" in c for r in rows[2:5] for c in r):
+            log(f"  {queue}: таблица ещё обновляется («Оновлення даних...») — берём прошлые дома")
+            continue
         title = " ".join(rows[0]) if rows else ""
         m = re.search(r"(\d)\s*черга\s*(\d)\s*підчерга", title)
         if not m or f"{m.group(1)}.{m.group(2)}" != queue or "Запоріжжя" not in title:
@@ -304,6 +310,96 @@ ADDR_SOURCES = {
 }
 
 
+KEEP_VER = 2  # версия логики keep_missing: файл другой версии пересобирается сразу
+KEEP_DAYS = 30  # столько держим дом, пропавший из официальных списков, с его последней официальной подочередью
+
+
+def keep_missing(streets, old, today, log=print):
+    """Дома, которые были в прошлом файле, но пропали из свежих списков, оставляем с последней официальной подочередью.
+
+    Таблицы Запоріжжяобленерго правят вручную: 02.12 таблицы 4.2 и 5.2 стали пустыми (остался заголовок),
+    03.12 из 3.2 пропала половина домов — при этом графики для этих подочередей публикуются как раньше.
+    Дом физически никуда не делся, а на карте он становился серым. Поэтому дом пропадает из нашего файла,
+    только если он KEEP_DAYS дней подряд отсутствует в списках. Если дом появился в другой подочереди —
+    берём новую (официальную) сразу. Возвращает {улица: {дом: дата, с которой дома нет в списках}}.
+    """
+    if not old or not old.get("streets"):
+        return {}
+    prev_missing = old.get("missing") or {}
+    cutoff = (dt.date.fromisoformat(today) - dt.timedelta(days=KEEP_DAYS)).isoformat()
+    fresh = {k: {h for hs in v["q"].values() for h in hs.split("|")} for k, v in streets.items()}
+    missing, kept, dropped = {}, 0, 0
+    for key, s in old["streets"].items():
+        for qs, hs in s.get("q", {}).items():
+            for h in hs.split("|"):
+                if not h or h in fresh.get(key, ()):
+                    continue
+                since = (prev_missing.get(key) or {}).get(h, today)
+                if since < cutoff:
+                    dropped += 1
+                    continue
+                st = streets.setdefault(key, {"n": s.get("n", key), "q": {}})
+                q = st["q"]
+                q[qs] = f"{q[qs]}|{h}" if q.get(qs) else h
+                fresh.setdefault(key, set()).add(h)
+                missing.setdefault(key, {})[h] = since
+                kept += 1
+            if s.get("all") and key not in streets:
+                streets[key] = s
+    if kept or dropped:
+        log(f"  пропали из списков: {kept} домов оставлены с последней подочередью, {dropped} убраны (>{KEEP_DAYS} дн.)")
+    return missing
+
+
+BASELINE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "addr_baseline")
+# Старые снимки официальных списков, кроме {rid}.json. 27.11 таблицы ZOE были самые полные (39,7 тыс. домов):
+# к 02.12 из них пропало около 15 тыс. домов (4.2 и 5.2 стали пустыми, 6.1 и 6.2 «похудели»), а графики для
+# всех подочередей публикуются как раньше. Копия — фикстура тестов app/…/fixtures/addr/zaporizhia.json из коммита 63417dd.
+BASELINES = {"zaporizhia": ["zaporizhia-2026-11-27.json"]}
+
+
+def with_baseline(old, rid):
+    """Прошлый файл + снимок списков из репозитория (addr_baseline/{rid}.json, официальные таблицы на дату снимка).
+
+    Снимок нужен, если прошлый файл уже успел «похудеть» до того, как заработал keep_missing:
+    дома из снимка, которых нет в прошлом файле, считаются пропавшими с даты снимка.
+    Снимков может быть несколько (BASELINES), более новый главнее: дом из старого берём, только если его нет нигде.
+    """
+    out = {"streets": {k: {"n": v.get("n", k), "q": dict(v.get("q", {})), **({"all": v["all"]} if v.get("all") else {})}
+                       for k, v in ((old or {}).get("streets") or {}).items()},
+           "missing": {k: dict(v) for k, v in ((old or {}).get("missing") or {}).items()}}
+    have = {k: {h for hs in v["q"].values() for h in hs.split("|")} for k, v in out["streets"].items()}
+    for name in [f"{rid}.json"] + BASELINES.get(rid, []):
+        base = _baseline(name)
+        if base:
+            _add_baseline(out, have, base)
+    return out
+
+
+def _baseline(name):
+    path = os.path.join(BASELINE_DIR, name)
+    try:
+        if os.path.exists(path):
+            return json.load(open(path))
+        # loop.sh берёт из main только .py — снимок читаем из репозитория по сети
+        return json.loads(_get(f"https://raw.githubusercontent.com/OrlanDooos/svetlyachok/main/collector/addr_baseline/{name}"))
+    except Exception:
+        return None
+
+
+def _add_baseline(out, have, base):
+    since = base["generatedAt"][:10]
+    for key, s in base["streets"].items():
+        for qs, hs in s.get("q", {}).items():
+            for h in hs.split("|"):
+                if not h or h in have.get(key, ()):
+                    continue
+                st = out["streets"].setdefault(key, {"n": s.get("n", key), "q": {}})
+                st["q"][qs] = f"{st['q'][qs]}|{h}" if st["q"].get(qs) else h
+                have.setdefault(key, set()).add(h)
+                out["missing"].setdefault(key, {}).setdefault(h, since)
+
+
 def update(out_dir, now, log=print, max_age_hours=24):
     """Обновляет файлы адресов не чаще раза в сутки: списки меняются редко."""
     d = os.path.join(out_dir, "v1", "addr")
@@ -315,7 +411,10 @@ def update(out_dir, now, log=print, max_age_hours=24):
             try:
                 old = json.load(open(path))
                 age = now - dt.datetime.fromisoformat(old["generatedAt"])
-                if age < dt.timedelta(hours=max_age_hours):
+                # Файл, собранный до keep_missing (без отметки keep), пересобираем сразу — вернуть дома из снимка.
+                # Запоріжжя читаем раз в час: таблицы облэнерго бывают недосчитаны, ловим момент, когда они полные.
+                hours = 1 if rid == "zaporizhia" else max_age_hours
+                if age < dt.timedelta(hours=hours) and (rid != "zaporizhia" or old.get("keep") == KEEP_VER):
                     continue
             except Exception:
                 pass
@@ -328,6 +427,12 @@ def update(out_dir, now, log=print, max_age_hours=24):
                     "streets": streets, "aliases": aliases}
             if len(res) > 2:
                 body.update(res[2])
+            # Город Запоріжжя: таблицы правят вручную и иногда опустошают — не теряем дома (см. keep_missing).
+            if rid == "zaporizhia":
+                body["keep"] = KEEP_VER
+                missing = keep_missing(streets, with_baseline(old, rid), now.date().isoformat(), log)
+                if missing:
+                    body["missing"] = missing
             json.dump(body, open(path, "w"), ensure_ascii=False, separators=(",", ":"))
             log(f"  ok: улиц {len(streets)}, домов {sum(len(v.split('|')) for s in streets.values() for v in s['q'].values())}")
         except Exception as e:

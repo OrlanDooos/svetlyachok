@@ -219,6 +219,95 @@ if os.path.exists(zf):
     for i, (street, n) in interp.items():
         si, fl, pts, e = blds[i]
         blds[i] = (S(fix_addr(street) + ', ' + n), fl | 2, pts, e)
+# Дома из официальных списков облэнерго, которых нет в OpenStreetMap: точка и рамка адреса из «обзора» Visicom
+# (points.json, © Візіком, только на свой сервер). Рисуем их квадратом по рамке (флаг 16 — только для нас, в приложении
+# такой дом выглядит как обычный). Берём только точное совпадение «улица + номер» со списком; адрес, который уже есть
+# на карте у дома с адресом из OSM/Visicom/жителей, не дублируем. Номер, оценённый интерполяцией, уступает точке Visicom.
+markers = to_bld = interp_dropped = 0
+cover_cells = {}
+ptf = os.path.join(tiles, 'points.json')
+if os.path.exists(ptf) and os.path.exists(zf0):
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+    from addresses import street_keys, norm_house, expand
+    vp = json.load(open(ptf))
+    cover_cells = set(vp)
+    zst, zal = z0.get('streets', {}), z0.get('aliases', {})
+    zexp = {k: {h for hs in v['q'].values() for t in hs.split('|') for h in expand(t)} for k, v in zst.items()}
+    def zkey(street, R_):
+        k = R_.get(street.strip())
+        if k: return k
+        return next((k for k in (zal.get(k, k) for k in street_keys(street)) if k in zexp), None)
+    raw = {}
+    for items in vp.values():
+        for a, cx, cy, x0, y0, x1, y1 in items:
+            raw.setdefault(a, (cx, cy, x0, y0, x1, y1))
+    R2 = renames(list(raw) + [strings[si] for si, fl, pts, e in blds if si >= 0], zs0, zal, {k: v.get('n', k) for k, v in zst.items()})
+    P = {}
+    for a, g in raw.items():
+        st, _, h = a.rpartition(',')
+        k = zkey(st, R2)
+        if not k or norm_house(h) not in zexp[k]: continue
+        P.setdefault((k, norm_house(h)), (zst[k].get('n', k) + ', ' + h.strip(), g))
+    def bkey(si):
+        st, _, h = strings[si].rpartition(',')
+        k = zkey(st, R2)
+        return (k, norm_house(h)) if k else None
+    have = {bkey(si) for si, fl, pts, e in blds if si >= 0 and not fl & 2}
+    for i, (si, fl, pts, e) in enumerate(blds):
+        if si >= 0 and fl & 2:
+            k = bkey(si)
+            if k in have:   # такой номер уже есть у дома с настоящим адресом — оценка ошиблась
+                blds[i] = (-1, fl & ~2, pts, e); interp_dropped += 1; continue
+            if k in P:
+                cx, cy = P[k][1][:2]; g = e['geometry']; pad = 0.0003
+                if not (min(p['lon'] for p in g) - pad <= cx <= max(p['lon'] for p in g) + pad and
+                        min(p['lat'] for p in g) - pad <= cy <= max(p['lat'] for p in g) + pad):
+                    blds[i] = (-1, fl & ~2, pts, e); interp_dropped += 1   # Visicom знает дом в другом месте
+                else:
+                    have.add(k)
+    bg = {}
+    for i, (si, fl, pts, e) in enumerate(blds):
+        g = e['geometry']
+        for gx in range(int(min(p['lon'] for p in g) * 500), int(max(p['lon'] for p in g) * 500) + 1):
+            for gy in range(int(min(p['lat'] for p in g) * 500), int(max(p['lat'] for p in g) * 500) + 1):
+                bg.setdefault((gx, gy), []).append(i)
+    inside_b = {}
+    for k, (name, g) in P.items():
+        if k in have: continue
+        hit = [i for i in bg.get((int(g[0] * 500), int(g[1] * 500)), []) if poly_has(blds[i][3]['geometry'], g[0], g[1])]
+        inside_b[k] = hit
+    per_b = {}
+    for k, hit in inside_b.items():
+        for i in hit: per_b[i] = per_b.get(i, 0) + 1
+    for k, hit in inside_b.items():
+        name, (cx, cy, x0, y0, x1, y1) = P[k]
+        if hit:
+            i = hit[0]
+            si, fl, pts, e = blds[i]
+            if len(hit) == 1 and si < 0 and per_b[i] == 1:   # точка ровно в одном доме без адреса, и она там одна
+                blds[i] = (S(name), fl | 8, pts, e); to_bld += 1
+            continue
+        w, h = (x1 - x0) * kx, (y1 - y0) * ky
+        if not (3 <= min(w, h) and max(w, h) <= 35):   # рамка участка, а не дома — квадрат 12 м вокруг точки
+            dx, dy = 6 / kx, 6 / ky; x0, y0, x1, y1 = cx - dx, cy - dy, cx + dx, cy + dy
+        blds.append((S(name), 8 | 16, [dm(x0, y1), dm(x1, y1), dm(x1, y0), dm(x0, y0)], None)); markers += 1
+    print(len(P), 'oblenergo addresses in Visicom overview;', markers, 'drawn as squares,', to_bld, 'given to unaddressed buildings,',
+          interp_dropped, 'interpolated numbers dropped')
+# Клетки «обзора», которые сервер ещё не спрашивал (COVER_OUT): сначала с домами без адреса, потом прочие внутри города.
+if os.environ.get('COVER_OUT'):
+    CX, CY = 0.004, 0.003
+    cnt = {}
+    for si, fl, pts, e in blds:
+        if e is None: continue
+        g = e['geometry']; c = (math.floor(sum(p['lon'] for p in g) / len(g) / CX), math.floor(sum(p['lat'] for p in g) / len(g) / CY))
+        cnt[c] = cnt.get(c, 0) + (10 if si < 0 else 1)
+    xs = [x for r in rings for x, _ in r]; ys = [y for r in rings for _, y in r]
+    for cx in range(math.floor(min(xs) / CX), math.floor(max(xs) / CX) + 1):
+        for cy in range(math.floor(min(ys) / CY), math.floor(max(ys) / CY) + 1):
+            if (cx, cy) not in cnt and inside((cx + 0.5) * CX, (cy + 0.5) * CY): cnt[(cx, cy)] = 0
+    todo = sorted((c for c in cnt if f'{c[0]},{c[1]}' not in cover_cells), key=lambda c: (-cnt[c], c))
+    json.dump([list(c) for c in todo], open(os.environ['COVER_OUT'], 'w'))
+    print(len(todo), 'overview cells to ask,', len(cover_cells), 'done')
 # Очередь для своей базы адресов (сервер спрашивает Visicom, server/pins/src/visicom.js), если задан QUEUE_OUT.
 # prio 0 — без адреса и без оценки по соседям (их первыми), 1 — номер только оценён, 2 — гаражи, сараи и мелочь.
 NONRES = {'garage', 'garages', 'shed', 'industrial', 'warehouse', 'commercial', 'retail', 'service', 'roof', 'hut',

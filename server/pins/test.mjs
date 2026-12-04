@@ -107,4 +107,28 @@ assert.strictEqual(urls.length, 1); assert.ok(urls[0].includes("intersect=POLYGO
 assert.ok(writes.some(w => w.sql.startsWith("DELETE FROM addr_qchunk")), "пустая часть удаляется");
 assert.strictEqual((await fill({ DB }, fetchFn)).skipped, "no key");
 calls = []; assert.strictEqual(await lookup(sq, fake([fc(vf("5", 4, false))]), 4), "вул. Дальня, 5"); assert.deepStrictEqual(calls, ["near"]);
+
+// Обзор: очередь домов пуста → клетки addr_cover; одна строка addr_points на запуск, остаток клеток — обратно.
+{
+  const kv2 = {}, w2 = [];
+  let cov = { region: "zaporizhia", n: 0, cells: JSON.stringify([[8775, 15936], [8776, 15936], [8777, 15936]]) };
+  const DB2 = {
+    prepare(sql) { return { sql, args: [], bind(...a) { this.args = a; return this; },
+      async run() { if (sql.includes("INTO kv")) kv2.v = this.args[0]; },
+      async first() { return sql.includes("FROM kv") ? (kv2.v ? { v: kv2.v } : null) : sql.includes("addr_cover") ? cov : null; } }; },
+    async batch(st) { for (const s of st) { w2.push(s); if (s.sql.includes("INTO kv")) kv2.v = s.args[0];
+      if (s.sql.startsWith("UPDATE addr_cover")) cov.cells = s.args[2]; if (s.sql.startsWith("DELETE FROM addr_cover")) cov = null; } },
+  };
+  const ff = async url => ({ status: 200, ok: true, json: async () => fc(bf("7", [35.1001, 47.80805], [35.1, 47.808, 35.1002, 47.8081])) });
+  let r2 = await fill({ DB: DB2, VISICOM_KEY: "k", VISICOM_DAILY: "2" }, ff);
+  assert.deepStrictEqual([r2.cells, r2.points, r2.used], [2, 2, 2]);
+  const pts = JSON.parse(w2.find(w => w.sql.includes("addr_points")).args[2]);
+  assert.deepStrictEqual(pts["8775,15936"], [["вул. Дальня, 7", 35.1001, 47.80805, 35.1, 47.808, 35.1002, 47.8081]]);
+  assert.deepStrictEqual(JSON.parse(cov.cells), [[8777, 15936]]);
+  assert.strictEqual((await fill({ DB: DB2, VISICOM_KEY: "k", VISICOM_DAILY: "2" }, ff)).skipped, "daily limit");
+  r2 = await fill({ DB: DB2, VISICOM_KEY: "k", VISICOM_DAILY: "10" }, ff);
+  assert.strictEqual(r2.cells, 1); assert.strictEqual(cov, null, "пройденная часть удаляется");
+  r2 = await fill({ DB: DB2, VISICOM_KEY: "k", VISICOM_DAILY: "10" }, ff);
+  assert.deepStrictEqual([r2.skipped, kv2.v.split(" ")[1]], ["queue empty", "3"], "пустой обзор не съедает лимит");
+}
 console.log("visicom ok");

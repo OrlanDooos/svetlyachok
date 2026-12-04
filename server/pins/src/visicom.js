@@ -160,7 +160,7 @@ export async function fill(env, fetchFn = fetch) {
   // Очередь лежит частями по QCHUNK домов (одна строка D1 на часть), результаты — одной строкой на область и день:
   // так запуск cron стоит 3 записи D1, сколько бы домов он ни обработал (бесплатный лимит — 100 тыс. записей в сутки).
   const chunk = await env.DB.prepare("SELECT region, n, items FROM addr_qchunk ORDER BY n, region LIMIT 1").first();
-  if (!chunk) return { skipped: "queue empty", used };
+  if (!chunk) return cover(env, day, call, () => [used, budget], daily);
   // Дом в очереди: [way, ring, prio] или [way, ring, prio, steps] — steps уже посчитаны по «квадрату».
   const items = JSON.parse(chunk.items);
   const found = {};
@@ -205,4 +205,41 @@ export async function fill(env, fetchFn = fetch) {
   await env.DB.batch(st);
   const done = Object.values(found);
   return { done: done.length, found: done.filter(Boolean).length, boxes, used, stop };
+}
+
+// «Обзор» города: все адреса Visicom с точкой и рамкой по клеткам CELL_X × CELL_Y (точно по клетке, без запаса).
+// Из них сборка карт рисует квадратом дома из официальных списков облэнерго, которых нет в OpenStreetMap
+// (gen_city_bin.py, флаг 16). Работает, когда очередь домов пуста. Клетки кладёт build_maps.py (PUT /addr/v1/<область>/cover),
+// результат одного запуска — одна строка addr_points {"cx,cy": [[адрес, x, y, рамка x0, y0, x1, y1], …]}.
+const r6 = v => Math.round(v * 1e6) / 1e6;
+
+async function cover(env, day, call, state, daily) {
+  const c = await env.DB.prepare("SELECT region, n, cells FROM addr_cover ORDER BY n, region LIMIT 1").first();
+  const save = env.DB.prepare("INSERT OR REPLACE INTO kv (k, v) VALUES ('visicom_used', ?1)");
+  if (!c) { await save.bind(`${day} ${state()[0]}`).run(); return { skipped: "queue empty", used: state()[0] }; }
+  const cells = JSON.parse(c.cells), found = {};
+  let i = 0, stop = null, limit = false;
+  for (; i < cells.length && state()[1] > 0; i++) {
+    const [cx, cy] = cells[i];
+    try {
+      const pts = await boxAddresses(r6(cx * CELL_X), r6(cy * CELL_Y), r6((cx + 1) * CELL_X), r6((cy + 1) * CELL_Y), call);
+      found[`${cx},${cy}`] = pts.filter(p => Array.isArray(p.c)).map(p => [p.a, r6(p.c[0]), r6(p.c[1]), ...p.b.map(r6)]);
+    } catch (e) {
+      if (e instanceof LimitError) { stop = e.message; limit = true; }
+      else if (!(e instanceof BudgetError)) stop = String(e.message || e);   // сеть — клетку спросим в следующий раз
+      break;
+    }
+  }
+  const used = limit ? daily : state()[0];
+  const st = [save.bind(`${day} ${used}`)];
+  if (i) {
+    const rest = cells.slice(i);
+    st.push(rest.length
+      ? env.DB.prepare("UPDATE addr_cover SET cells=?3 WHERE region=?1 AND n=?2").bind(c.region, c.n, JSON.stringify(rest))
+      : env.DB.prepare("DELETE FROM addr_cover WHERE region=?1 AND n=?2").bind(c.region, c.n));
+    st.push(env.DB.prepare("INSERT OR REPLACE INTO addr_points (region, k, items) VALUES (?1, ?2, ?3)")
+      .bind(c.region, `${new Date().toISOString()}-${c.n}`, JSON.stringify(found)));
+  }
+  await env.DB.batch(st);
+  return { cells: i, points: Object.values(found).reduce((s, v) => s + v.length, 0), used, stop };
 }

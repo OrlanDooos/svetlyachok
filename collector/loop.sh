@@ -27,7 +27,7 @@ publish() {
 while :; do
   started=$(date +%s)
   # Берём свежий код сборщика из main: исправления начинают работать сразу, не дожидаясь нового запуска.
-  git fetch -q --depth 1 origin main 2>/dev/null && git checkout -q FETCH_HEAD -- collector/collect.py collector/addresses.py collector/upload.py collector/watchdog.py 2>/dev/null && git reset -q
+  git fetch -q --depth 1 origin main 2>/dev/null && git checkout -q FETCH_HEAD -- collector/collect.py collector/addresses.py collector/upload.py collector/watchdog.py collector/addr_baseline 2>/dev/null && git reset -q
   before=$(cat collector/out/v1/*.json 2>/dev/null | grep -o '"hash":"[0-9a-f]*"' | sort | md5sum)
   python3 collector/collect.py || echo "сборщик завершился с ошибкой"
   python3 collector/upload.py collector/out || echo "не удалось загрузить на сервер"
