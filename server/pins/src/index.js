@@ -7,6 +7,8 @@
 //      в них адреса © Візіком, их разрешено хранить только для работы приложения, без передачи третьим лицам.
 // GET/PUT /addr/v1/<область>.json — своя база адресов домов {osm way id: адрес} (только OIDC или ADMIN_KEY).
 // PUT /addr/v1/<область>/queue {items: [{way, ring, prio}]} — дома без адреса; cron спрашивает их у Visicom (visicom.js).
+// PUT /addr/v1/<область>/cover {cells: [[cx, cy]], offset} — клетки «обзора» (все адреса с точкой и рамкой), когда очередь пуста;
+// GET /addr/v1/<область>/points — найденное обзором: [{"cx,cy": [[адрес, x, y, x0, y0, x1, y1]]}, …] (только OIDC или ADMIN_KEY).
 // POST /ping — анонимный счётчик пользователей (stats.js); GET /admin/stats — сводка (ADMIN_KEY).
 // POST /feedback, /tg/*, /admin/*, cron — личный Telegram-бот владельца, см. telegram.js.
 // Наружу отдаём только адрес и усреднённую точку: id установок и хеши IP не публикуются.
@@ -71,9 +73,10 @@ const OIDC_ISS = "https://token.actions.githubusercontent.com";
 const OIDC_AUD = "svetlyachok-data";
 const DATA_PATH = /^\/data\/v1\/([a-z0-9-]+\.json)$/;
 const MAPS_PATH = /^\/maps\/v1\/([a-z0-9-]+\.(?:json|bin))$/;
-const ADDR_PATH = /^\/addr\/v1\/([a-z0-9-]+)(\.json|\/queue|\/priority)$/;
+const ADDR_PATH = /^\/addr\/v1\/([a-z0-9-]+)(\.json|\/queue|\/priority|\/cover|\/points)$/;
 const STALE_SEC = 10 * 60;      // regions.json старше — сборщик не пишет, отдаём 503
 const QCHUNK = 250;             // домов в одной строке очереди адресов
+const CCHUNK = 100;             // клеток «обзора» в одной строке
 const CHUNK = 900_000;           // D1: строка не больше ~1 МБ, большие файлы режем на части
 const MAX_MAP = 20_000_000;
 let jwks = null, jwksAt = 0;
@@ -171,6 +174,30 @@ export default {
         }
         const row = await env.DB.prepare("SELECT v FROM kv WHERE k=?1").bind(k).first();
         return new Response(row ? row.v : "{}", { headers: { "content-type": "application/json" } });
+      }
+      if (am[2] === "/points") {
+        // Строки отдаём как есть, без разбора JSON: их много, а CPU воркера мало.
+        const { results } = await env.DB.prepare("SELECT items FROM addr_points WHERE region=?1 ORDER BY k").bind(am[1]).all();
+        return new Response("[" + results.map(r => r.items).join(",") + "]",
+          { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+      }
+      if (am[2] === "/cover") {
+        // {cells: [[cx, cy]], offset}: частями по CCHUNK клеток, offset 0 начинает список заново (сборка уже убрала пройденные).
+        if (req.method === "GET") {
+          const left = await env.DB.prepare("SELECT COALESCE(SUM(json_array_length(cells)), 0) AS n FROM addr_cover WHERE region=?1").bind(am[1]).first();
+          return json({ cells: left.n });
+        }
+        if (req.method !== "PUT") return json({ error: "method" }, 405);
+        let p; try { p = await req.json(); } catch { return json({ error: "bad json" }, 400); }
+        const offset = Number.isInteger(p.offset) && p.offset >= 0 ? p.offset : 0;
+        if (offset % CCHUNK) return json({ error: "offset must be a multiple of " + CCHUNK }, 400);
+        const cells = (Array.isArray(p.cells) ? p.cells : []).filter(c => Array.isArray(c) && c.length === 2 && c.every(Number.isInteger));
+        const st = offset === 0 ? [env.DB.prepare("DELETE FROM addr_cover WHERE region=?1").bind(am[1])] : [];
+        const put = env.DB.prepare("INSERT OR REPLACE INTO addr_cover (region, n, cells) VALUES (?1, ?2, ?3)");
+        for (let i = 0; i < cells.length; i += CCHUNK) st.push(put.bind(am[1], (offset + i) / CCHUNK, JSON.stringify(cells.slice(i, i + CCHUNK))));
+        if (st.length) await env.DB.batch(st);
+        const left = await env.DB.prepare("SELECT COALESCE(SUM(json_array_length(cells)), 0) AS n FROM addr_cover WHERE region=?1").bind(am[1]).first();
+        return json({ ok: true, cells: left.n });
       }
       if (am[2] === "/queue") {
         // {items: [{way, ring, prio}], offset}: очередь (уже без домов с адресом, по prio) кладём частями по QCHUNK домов —

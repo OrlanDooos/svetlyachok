@@ -7,7 +7,8 @@
 
 Своя база адресов (server/pins, /addr/v1): если есть доступ к серверу (OIDC-токен GitHub Actions или ADMIN_KEY),
 собираем вторую карту — с адресами из базы (© Візіком) — и кладём её только на сервер (/maps/v1),
-а дома без адреса отправляем в очередь, которую сервер спрашивает у Visicom. В публичный git эти адреса не попадают.
+а дома без адреса отправляем в очередь, которую сервер спрашивает у Visicom. Плюс «обзор»: точки адресов Visicom по клеткам,
+из них рисуем квадратами дома из списков облэнерго, которых нет в OSM. В публичный git эти адреса не попадают.
 """
 import hashlib, json, os, subprocess, sys, time, urllib.parse, urllib.request, datetime as dt
 
@@ -134,10 +135,27 @@ def priority_first(queue, polys, center=None):
 def build_private(cid, tiles, region, token, out_dir):
     """Карта с адресами из своей базы: только на сервер. Плюс очередь домов без адреса."""
     open(os.path.join(tiles, "visicom.json"), "wb").write(server("GET", f"/addr/v1/{region}.json", token))
+    # «Обзор»: точки и рамки всех адресов Visicom по клеткам — для домов из списков облэнерго, которых нет в OSM.
+    try:
+        pts = {}
+        for row in json.loads(server("GET", f"/addr/v1/{region}/points", token)):
+            pts.update(row)
+        json.dump(pts, open(os.path.join(tiles, "points.json"), "w"), ensure_ascii=False)
+    except Exception as e:
+        print(f"  обзор адресов не прочитан: {e}", flush=True)
     target = os.path.join(out_dir, f"{cid}.bin")
     qf = os.path.join(tiles, "queue.json")
+    cf = os.path.join(tiles, "cover.json")
     subprocess.run([sys.executable, os.path.join(HERE, "gen_city_bin.py"), tiles, target, os.path.join(HERE, f"{cid}.meta.json")],
-                   check=True, env={**os.environ, "QUEUE_OUT": qf})
+                   check=True, env={**os.environ, "QUEUE_OUT": qf, "COVER_OUT": cf})
+    try:
+        cells = json.load(open(cf))
+        r = b'{"cells": 0}'
+        for i in range(0, max(len(cells), 1), 2000):   # пустой список тоже кладём: он очищает старый
+            r = server("PUT", f"/addr/v1/{region}/cover", token, json.dumps({"cells": cells[i:i + 2000], "offset": i}).encode())
+        print(f"  обзор адресов, клеток в очереди: {json.loads(r)}", flush=True)
+    except Exception as e:
+        print(f"  клетки обзора не отправлены: {e}", flush=True)
     # Сначала жилые (prio 0); offset 0 начинает очередь заново. Сервер хранит её частями по 250 домов (одна запись D1 на часть).
     queue = sorted(json.load(open(qf)), key=lambda q: (q.get("prio", 0), q["way"]))
     # Район, заданный владельцем (server/pins/tools/prioritize.py), — в начало, от его центра наружу.
