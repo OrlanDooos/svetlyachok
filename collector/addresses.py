@@ -310,7 +310,7 @@ ADDR_SOURCES = {
 }
 
 
-KEEP_VER = 1  # версия логики keep_missing: файл другой версии пересобирается сразу
+KEEP_VER = 2  # версия логики keep_missing: файл другой версии пересобирается сразу
 KEEP_DAYS = 30  # столько держим дом, пропавший из официальных списков, с его последней официальной подочередью
 
 
@@ -352,6 +352,10 @@ def keep_missing(streets, old, today, log=print):
 
 
 BASELINE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "addr_baseline")
+# Старые снимки официальных списков, кроме {rid}.json. 27.11 таблицы ZOE были самые полные (39,7 тыс. домов):
+# к 02.12 из них пропало около 15 тыс. домов (4.2 и 5.2 стали пустыми, 6.1 и 6.2 «похудели»), а графики для
+# всех подочередей публикуются как раньше. Копия — фикстура тестов app/…/fixtures/addr/zaporizhia.json из коммита 63417dd.
+BASELINES = {"zaporizhia": ["zaporizhia-2026-11-27.json"]}
 
 
 def with_baseline(old, rid):
@@ -359,20 +363,32 @@ def with_baseline(old, rid):
 
     Снимок нужен, если прошлый файл уже успел «похудеть» до того, как заработал keep_missing:
     дома из снимка, которых нет в прошлом файле, считаются пропавшими с даты снимка.
+    Снимков может быть несколько (BASELINES), более новый главнее: дом из старого берём, только если его нет нигде.
     """
-    path = os.path.join(BASELINE_DIR, f"{rid}.json")
-    try:
-        if os.path.exists(path):
-            base = json.load(open(path))
-        else:  # loop.sh берёт из main только .py — снимок читаем из репозитория по сети
-            base = json.loads(_get(f"https://raw.githubusercontent.com/OrlanDooos/svetlyachok/main/collector/addr_baseline/{rid}.json"))
-    except Exception:
-        return old
-    since = base["generatedAt"][:10]
     out = {"streets": {k: {"n": v.get("n", k), "q": dict(v.get("q", {})), **({"all": v["all"]} if v.get("all") else {})}
                        for k, v in ((old or {}).get("streets") or {}).items()},
            "missing": {k: dict(v) for k, v in ((old or {}).get("missing") or {}).items()}}
     have = {k: {h for hs in v["q"].values() for h in hs.split("|")} for k, v in out["streets"].items()}
+    for name in [f"{rid}.json"] + BASELINES.get(rid, []):
+        base = _baseline(name)
+        if base:
+            _add_baseline(out, have, base)
+    return out
+
+
+def _baseline(name):
+    path = os.path.join(BASELINE_DIR, name)
+    try:
+        if os.path.exists(path):
+            return json.load(open(path))
+        # loop.sh берёт из main только .py — снимок читаем из репозитория по сети
+        return json.loads(_get(f"https://raw.githubusercontent.com/OrlanDooos/svetlyachok/main/collector/addr_baseline/{name}"))
+    except Exception:
+        return None
+
+
+def _add_baseline(out, have, base):
+    since = base["generatedAt"][:10]
     for key, s in base["streets"].items():
         for qs, hs in s.get("q", {}).items():
             for h in hs.split("|"):
@@ -382,7 +398,6 @@ def with_baseline(old, rid):
                 st["q"][qs] = f"{st['q'][qs]}|{h}" if st["q"].get(qs) else h
                 have.setdefault(key, set()).add(h)
                 out["missing"].setdefault(key, {}).setdefault(h, since)
-    return out
 
 
 def update(out_dir, now, log=print, max_age_hours=24):
