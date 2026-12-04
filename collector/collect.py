@@ -14,6 +14,7 @@ import html
 import json
 import os
 import re
+import unicodedata
 import struct
 import subprocess
 import tempfile
@@ -85,21 +86,63 @@ EMERGENCY_OFF = re.compile(
     r"|((графік\w*\s+аварійних\s+відключень|\bгав\b)(?:(?!сгав)[^.]){0,60}?\s(скасован\w*|не\s+застосовуються|не\s+діють|припинен\w*))")
 
 
+# Латинские буквы, похожие на кириллицу («aвaрiйнi» набрано с латиницей) → кириллица.
+LOOKALIKE = str.maketrans("aceiopxyk", "асеіорхук")
+# Корни слов, по которым определяем режим. В тексте допускаем удвоенные буквы («гграфіки»,
+# «аварійнні»), «и/i» вместо «і» и «й/и» — и приводим к правильному написанию.
+MODE_STEMS = ["графік", "аварійн", "відключ", "скасован", "запроваджен", "застосов", "екстрен",
+              "погодинн", "спеціальн", "припинен", "відмінен"]
+
+
+def _fuzzy_stem(stem):
+    alt = {"і": "[іиi]", "и": "[иіi]", "й": "[йиі]", "'": "['’ʼ`]?"}
+    return "".join(f"(?:{alt.get(ch, re.escape(ch))})+" for ch in stem)
+
+
+MODE_STEMS_RE = [(re.compile(r"(?<![а-яіїєґ])" + _fuzzy_stem(st)), st) for st in MODE_STEMS]
+
+
 def mode_text(text):
-    """Текст для поиска режима: нижний регистр, опечатки («гграфіки»), СГАВ — одним словом.
+    """Текст для поиска режима: нижний регистр, опечатки («гграфіки», латиница, лишние пробелы),
+    СГАВ — одним словом.
 
     «Спеціальні графіки аварійних відключень (СГАВ) скасовані» — отмена только СГАВ, а не ГАВ:
     ГАВ при этом обычно «продовжують діяти».
     """
-    t = (text or "").lower().replace("’", "'")
-    t = re.sub(r"\bг+рафік", "графік", t)
+    t = unicodedata.normalize("NFKC", text or "").lower()
+    t = re.sub(r"[\u00ad\u200b-\u200d\u2060\ufeff]", "", t)
+    t = re.sub(r"[’ʼ`´]", "'", t)
+    # латиница внутри кириллических слов
+    t = re.sub(r"\w+", lambda m: m.group(0).translate(LOOKALIKE) if re.search(r"[а-яіїєґ]", m.group(0)) else m.group(0), t)
+    t = re.sub(r"[ \t\u00a0]+", " ", t)
+    for rx, st in MODE_STEMS_RE:
+        t = rx.sub(st, t)
+    t = re.sub(r"\bг+ав\b", "гав", t)
+    t = re.sub(r"\bс+г+ав\b", "сгав", t)
+    t = re.sub(r"вимкнен", "відключен", t)
     return re.sub(r"спеціальн\w*\s+графік\w*\s+аварійних\s+відключень(\s*\(сгав\))?", "сгав", t)
+
+
+# Пост говорит об аварийных отключениях, но не распознан ни как введение, ни как отмена — тревога в бот.
+MODE_MENTION = re.compile(r"\bс?гав\b|графік\w*\s+аварійн|(аварійн|екстрен)\w*\s+відключ")
+UNCLASSIFIED = {}
+
+
+def note_unclassified(when, text, where):
+    """Запоминает пост/предложение про аварийные, которое парсер не понял (для сторожа)."""
+    t = mode_text(text)
+    if MODE_MENTION.search(t) and not detect_mode(text) and not lifted(text):
+        key = hashlib.sha1(clean_text(text).encode()).hexdigest()[:10]
+        UNCLASSIFIED.setdefault(key, {"when": when.isoformat(), "where": where, "text": clean_text(text)[:700]})
 
 
 def detect_mode(text):
     """Режим по тексту объявления: emergency — аварийные отключения (ГАВ, графики могут не действовать)."""
     t = mode_text(text)
     if re.search(r"(екстрені|аварійні)\s+відключення", t) and re.search(r"графік\w*\s+(тут\s+)?не\s+(працюють|діють|застосовуються)", t):
+        return "emergency"
+    # «В 12:27 відключаємо приєднання по ГАВ 1, 2, 3 чергу» — ГАВ применяют прямо сейчас.
+    if re.search(r"(відключа\w*|застосову\w*)[^.]{0,40}?\bпо\s+(гав\b|графік\w*\s+аварійних)", t) and not EMERGENCY_OFF.search(t):
         return "emergency"
     if EMERGENCY_ON.search(t) and not EMERGENCY_OFF.search(t):
         return "emergency"
@@ -307,6 +350,8 @@ def telegram_attention(posts, own, now=None):
             attention = clean_text(text)[:600]
         elif lifted(text):
             attention = None
+        else:
+            note_unclassified(when, text, own)
     return attention
 
 
@@ -1099,6 +1144,9 @@ def ukrenergo_attention(posts, own, own_posts=(), now=None):
         if age >= dt.timedelta(hours=UKRENERGO_HOURS) or age < dt.timedelta(0):
             continue
         sent = sentences(text)
+        for s in sent:
+            if not oblasts_named(s.lower()) or named_in(s, own):
+                note_unclassified(when, s, "Укренерго")
         # «…у Запорізькій та Дніпропетровській областях складно. … В обох регіонах продовжують діяти
         # аварійні відключення» — если в предложении области не названы, берём их из предыдущего.
         emerg = [(sent[i - 1] + " " + s if i and not oblasts_named(s.lower()) and not ALL_REGIONS.search(s.lower()) else s, s)
@@ -1251,6 +1299,9 @@ def main():
             index.append(p)
     json.dump({"generatedAt": now.isoformat(timespec="seconds"), "regions": index},
               open(idx_path, "w"), ensure_ascii=False, indent=1)
+    # Посты про аварийные, которые парсер не понял: сторож пришлёт их в Telegram (через issue).
+    if not only:
+        json.dump(UNCLASSIFIED, open(os.path.join(OUT, "unclassified.json"), "w"), ensure_ascii=False, indent=1)
     import addresses
     addresses.update(OUT, now, log)
 
