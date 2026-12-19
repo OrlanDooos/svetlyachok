@@ -1,0 +1,18 @@
+{
+ "main": {
+  "code": 46,
+  "name": "1.18.3",
+  "apk": "svitlyachok-main.apk",
+  "sha256": "62eb1a51f2c550c6006e711845f8c9d8fe7011ed7d62dcccc6ecf64b8b798588",
+  "size": 3066064,
+  "notes": "Очереди домов обновляются каждый час, а не раз в сутки"
+ },
+ "own": {
+  "code": 46,
+  "name": "1.18.3-own",
+  "apk": "svitlyachok-own.apk",
+  "sha256": "b24b34acc003ba40c844366cbf90cc1a3ab7e716d8d5c5fdd3fd4196bdd6554a",
+  "size": 3066068,
+  "notes": "Очереди домов обновляются каждый час, а не раз в сутки"
+ }
+}
