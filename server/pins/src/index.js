@@ -10,11 +10,13 @@
 // PUT /addr/v1/<область>/cover {cells: [[cx, cy]], offset} — клетки «обзора» (все адреса с точкой и рамкой), когда очередь пуста;
 // GET /addr/v1/<область>/points — найденное обзором: [{"cx,cy": [[адрес, x, y, x0, y0, x1, y1]]}, …] (только OIDC или ADMIN_KEY).
 // POST /ping — анонимный счётчик пользователей (stats.js); GET /admin/stats — сводка (ADMIN_KEY).
+// GET/POST /home, POST /home/* — «світло за фактом»: телефон-датчик и сообщения близким (home.js).
 // POST /feedback, /tg/*, /admin/*, cron — личный Telegram-бот владельца, см. telegram.js.
 // Наружу отдаём только адрес и усреднённую точку: id установок и хеши IP не публикуются.
 
 import { route as botRoute, scheduled as botScheduled } from "./telegram.js";
 import { fill as visicomFill } from "./visicom.js";
+import { route as homeRoute, scheduled as homeScheduled } from "./home.js";
 import { ping as statsPing, scheduled as statsScheduled, collect as statsCollect } from "./stats.js";
 
 const REGIONS = new Set(["zaporizhia"]);
@@ -261,6 +263,8 @@ export default {
       const { results } = await env.DB.prepare("SELECT install, address, lon, lat FROM pins WHERE region=?1").bind(region).all();
       return json({ region, minConfirm: MIN_CONFIRM, houses: confirmed(results) });
     }
+    const home = await homeRoute(req, env, url, json);
+    if (home) return home;
     const bot = await botRoute(req, env, url, json);
     if (bot) return bot;
     return json({ error: "not found" }, 404);
@@ -268,6 +272,7 @@ export default {
   async scheduled(event, env, ctx) {
     if (event.cron === "*/10 * * * *") ctx.waitUntil(botScheduled(env, env.PUBLIC_URL || "https://svetlyachok-pins.svetlyachok.workers.dev"));
     if (event.cron === "*/10 * * * *") ctx.waitUntil(statsScheduled(env).catch(e => console.log("stats error", String(e))));
+    if (event.cron === "*/2 * * * *") ctx.waitUntil(homeScheduled(env).catch(e => console.log("home error", String(e))));
     if (event.cron === "* * * * *") ctx.waitUntil(visicomFill(env).then(r => r.done ? console.log("visicom", JSON.stringify(r)) : null, e => console.log("visicom error", String(e))));
   },
 };

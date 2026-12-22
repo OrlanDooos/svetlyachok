@@ -126,6 +126,18 @@ class ScreenshotTest(private val device: String, private val qualifiers: String)
         compose.onNodeWithText("Вручну").assertDoesNotExist()
         compose.onNodeWithText("Черга", substring = true).assertExists()
     }
+    private val epoch = now.toEpochSecond(java.time.ZoneOffset.ofHours(2))
+    private val linked = ua.svetlo.monitor.data.HomeLink.Home("ABCDEFGHJK", "Батьки", true, epoch - 1500, epoch - 60, false,
+        listOf(false to epoch - 90_000, true to epoch - 80_000, false to epoch - 9000, true to epoch - 1500))
+    private fun withLink(sensor: Boolean, homes: List<ua.svetlo.monitor.data.HomeLink.Home>, block: () -> Unit) {
+        ua.svetlo.monitor.data.HomeLink.setForTest(homes)
+        ua.svetlo.monitor.notify.Sensor.setForTest(if (sensor) ua.svetlo.monitor.notify.Sensor.State("i", "k", "ABCDEFGHJK", "Дім", true, (epoch - 40_000) * 1000, lastOk = (epoch - 120) * 1000, chats = 2) else null)
+        try { block() } finally { ua.svetlo.monitor.data.HomeLink.setForTest(null); ua.svetlo.monitor.notify.Sensor.setForTest(null) }
+    }
+    @Test fun homeLinkNew() = withLink(false, emptyList()) { shot("homelink_new", Routes.HomeLink) }
+    @Test fun homeLinkSensor() = withLink(true, emptyList()) { shot("homelink_sensor", Routes.HomeLink) }
+    @Test fun homeLinkWatched() = withLink(false, listOf(linked)) { shot("homelink_watched", Routes.HomeLink, on.copy(theme = ThemeMode.Dark)) }
+    @Test fun homeLinkOnHome() = withLink(false, listOf(linked, linked.copy(code = "ABCDEFGHJM", name = "Дача", lost = true, seen = epoch - 1200))) { shot("home_linked", Routes.Home, on.copy(lang = Lang.Ru)) }
     @Test fun addresses() = shot("addresses", Routes.Addresses)
     @Test fun sources() = shot("sources", Routes.Sources)
     @Test fun notif() = shot("notif", Routes.Notif)

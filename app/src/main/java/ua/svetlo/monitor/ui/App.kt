@@ -76,6 +76,7 @@ import ua.svetlo.monitor.ui.screens.AddressesScreen
 import ua.svetlo.monitor.ui.screens.AreaScreen
 import ua.svetlo.monitor.ui.screens.CityMapScreen
 import ua.svetlo.monitor.ui.screens.SourcesScreen
+import ua.svetlo.monitor.ui.screens.HomeLinkScreen
 import ua.svetlo.monitor.ui.screens.HomeScreen
 import ua.svetlo.monitor.ui.screens.MapUkraineScreen
 import ua.svetlo.monitor.ui.screens.MoreScreen
@@ -105,6 +106,7 @@ object Routes {
     const val Sources = "sources"
     const val Windows = "windows"
     const val Widgets = "widgets"
+    const val HomeLink = "homelink"
     const val Feedback = "feedback?kind={kind}"
     /** Отзыв с выбранной темой (Feedback.Kind.wire); без темы — «Інше» или черновик. */
     fun feedback(kind: String? = null) = if (kind == null) "feedback" else "feedback?kind=$kind"
@@ -118,7 +120,7 @@ private val Tabs: List<Tab> get() = listOf(
     Tab(Routes.Home, tr("Головна", "Главная", "Home"), Icons.Rounded.Home, setOf(Routes.Home)),
     Tab(Routes.Map, tr("Мапа", "Карта", "Map"), Icons.Rounded.Map, setOf(Routes.Map, Routes.City, Routes.Area)),
     Tab(Routes.Schedule, tr("Графік", "График", "Schedule"), Icons.Rounded.CalendarMonth, setOf(Routes.Schedule, Routes.Windows, Routes.Detail)),
-    Tab(Routes.More, tr("Ще", "Ещё", "More"), Icons.Rounded.Tune, setOf(Routes.More, Routes.Addresses, Routes.Notif, Routes.Sources, Routes.Widgets, Routes.Feedback)),
+    Tab(Routes.More, tr("Ще", "Ещё", "More"), Icons.Rounded.Tune, setOf(Routes.More, Routes.Addresses, Routes.Notif, Routes.Sources, Routes.Widgets, Routes.HomeLink, Routes.Feedback)),
 )
 
 /** Высота нижней панели вместе с системной навигацией (меряется при отрисовке; крупный шрифт делает её выше). */
@@ -287,6 +289,7 @@ private fun AppNavHost(repo: OutageRepository, s: Settings, now: LocalDateTime, 
                 onSources = { nav.navigate(Routes.Sources) },
                 onRefresh = onRefresh,
                 onNotif = { nav.navigate(Routes.Notif) },
+                onHomeLink = { nav.navigate(Routes.HomeLink) },
                 onSelect = { id -> update { it.copy(selectedId = id) } },
             )
         }
@@ -333,6 +336,7 @@ private fun AppNavHost(repo: OutageRepository, s: Settings, now: LocalDateTime, 
         }
         composable(Routes.Notif) { NotifScreen(s, onBack = { nav.popBackStack() }, update = update) }
         composable(Routes.Sources) { SourcesScreen(repo, onBack = { nav.popBackStack() }) }
+        composable(Routes.HomeLink) { HomeLinkScreen(now, onBack = { nav.popBackStack() }) }
         composable(Routes.Feedback) { e -> FeedbackScreen(repo, s, now, kind = e.arguments?.getString("kind"), onBack = { nav.popBackStack() }) }
         composable(Routes.Detail) { e ->
             DetailScheduleScreen(repo, s, now, startDay = e.arguments?.getString("day")?.toIntOrNull() ?: 0, onBack = { nav.popBackStack() })
