@@ -70,7 +70,9 @@ export async function collect(env, today = kyivDay()) {
   const by = async col => (await env.DB.prepare(`SELECT ${col} AS k, COUNT(*) AS n FROM installs WHERE day>=?1 GROUP BY ${col} ORDER BY n DESC`).bind(w).all()).results;
   const days = (await env.DB.prepare("SELECT day, v FROM stats_day WHERE day>=?1 ORDER BY day DESC").bind(minusDays(today, 13)).all()).results
     .map(r => ({ day: r.day, ...JSON.parse(r.v) }));
-  return { today, ...tot, build: await by("build"), app: await by("app"), region: await by("region"), days };
+  // Скачивания с сайта (server/site) по меткам ссылок. База отдельная (SITE_DB), с базой приложения не связана.
+  const downloads = env.SITE_DB ? (await env.SITE_DB.prepare("SELECT src AS k, SUM(n) AS n FROM downloads WHERE day>=?1 GROUP BY src ORDER BY n DESC").bind(m).all()).results : [];
+  return { today, ...tot, downloads, build: await by("build"), app: await by("app"), region: await by("region"), days };
 }
 
 /** Итог дня в stats_day (одна запись). */
@@ -97,6 +99,8 @@ export function statsText(s, names = {}, esc = x => String(x)) {
     `За 7 дней: <b>${s.d7}</b> (открывали ${s.f7}, новых ${s.new7})`,
     `За 30 дней: <b>${s.d30}</b> (открывали ${s.f30})`,
     `Всего установок: ${s.total}`,
+    "",
+    "<b>Скачали с сайта</b> (за 30 дней, по ссылкам)\n" + list(s.downloads || [], k => k === "site" ? "без метки" : k),
     "",
     "<b>Сборки</b> (за 7 дней)\n" + list(s.build, k => k === "own" ? "без Visicom" : k === "main" ? "основная" : k),
     "",

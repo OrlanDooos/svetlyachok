@@ -1,0 +1,14 @@
+# Страница для скачивания приложения. Отдельный Worker: выкладка не трогает сервер приложения (server/pins).
+# Выкладка: npx wrangler d1 execute svitlyachok-site --remote --file schema.sql  (один раз)
+#           npx wrangler deploy
+name = "svitlyachok"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+
+[assets]
+directory = "public"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "svitlyachok-site"
+database_id = "67bed11e-87cc-4e8c-850d-290dff918455"

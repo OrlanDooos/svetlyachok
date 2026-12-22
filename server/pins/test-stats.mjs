@@ -56,3 +56,19 @@ const w0 = writes; await scheduled(env, Date.parse("2026-12-02T20:00:00Z")); ass
 await scheduled(env, Date.parse("2026-12-02T21:55:00Z")); assert.ok(db.prepare("SELECT 1 FROM stats_day WHERE day='2026-12-02'").get());
 assert.strictEqual(pingUpdate({ day: "d", fg_day: "d", app: "1", build: "main", region: "r" }, { app: "1", build: "main", region: "r", fg: true }, "d"), null);
 console.log("stats ok");
+
+// Скачивания с сайта: без базы сайта — пусто, потом — сумма по меткам.
+assert.deepStrictEqual((await collect(env)).downloads, []);
+db.exec(readFileSync(new URL("../site/schema.sql", import.meta.url), "utf8"));
+const site = await import("../site/src/index.js");
+env.SITE_DB = DB;
+assert.strictEqual(site.source("shevchyk"), "shevchyk");
+assert.strictEqual(site.source("<b>"), "site");
+assert.strictEqual(site.source(null), "site");
+await site.count(env, "shevchyk"); await site.count(env, "shevchyk"); await site.count(env, "site");
+assert.deepStrictEqual((await collect(env)).downloads.map(r => ({ ...r })), [{ k: "shevchyk", n: 2 }, { k: "site", n: 1 }]);
+assert.ok(statsText(await collect(env)).includes("shevchyk — 2"));
+db.prepare("UPDATE downloads SET n=3000 WHERE src='site'").run();
+await site.count(env, "site");                                              // потолок за день
+assert.strictEqual(db.prepare("SELECT n FROM downloads WHERE src='site'").get().n, 3000);
+console.log("downloads ok");
