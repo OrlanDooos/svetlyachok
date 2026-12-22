@@ -11,6 +11,12 @@ binding = "DB"
 database_name = "svetlyachok-pins"
 database_id = "cd6ca06d-5fac-477e-8155-71ae29500cbd"
 
+# База сайта (server/site): отсюда /stats берёт число скачиваний по ссылкам.
+[[d1_databases]]
+binding = "SITE_DB"
+database_name = "svitlyachok-site"
+database_id = "67bed11e-87cc-4e8c-850d-290dff918455"
+
 # Личный Telegram-бот (telegram.js): проверка тревог сторожа и свежести данных.
 # Секреты задаются отдельно и в репозиторий не попадают: TG_BOT_TOKEN, TG_CLAIM, ADMIN_KEY.
 [triggers]
