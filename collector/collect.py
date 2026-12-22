@@ -36,19 +36,54 @@ def log(*a):
     print(*a, file=sys.stderr, flush=True)
 
 
+DOWN_TIMEOUT = 8     # сайт в прошлый раз не ответил: ждём его недолго и один раз
+DOWN_PATIENT = 900   # но раз в 15 минут даём полное время — вдруг он жив, просто медленный
+
+
 def fetch(url, timeout=40, data=None, headers=None, encoding="utf-8"):
+    """Скачивает страницу, до 3 попыток. Области собираются по очереди, поэтому сайт, который не отвечает, задерживал
+    графики всех областей (22.12, Житомир: цикл 4 минуты вместо одной). Такой сайт помним между запусками
+    (cache/down.json) и, пока он молчит, тратим на него одну короткую попытку."""
     h = {"User-Agent": UA, "Accept-Language": "uk-UA,uk;q=0.9"}
     h.update(headers or {})
     req = urllib.request.Request(url, data=data, headers=h)
+    host = urllib.parse.urlsplit(url).netloc
+    patient = _cache("down.json").get(host)  # когда в последний раз ждали полное время; None — сайт отвечал
+    tries = 3
+    if patient is not None:
+        tries = 1
+        if time.time() - patient < DOWN_PATIENT:
+            timeout = min(timeout, DOWN_TIMEOUT)
+        else:
+            patient = None
     last = None
-    for attempt in range(3):
+    for attempt in range(tries):
         try:
             with urllib.request.urlopen(req, timeout=timeout) as r:
-                return r.read().decode(encoding, "replace")
+                body = r.read().decode(encoding, "replace")
+            _mark_down(host, None)
+            return body
         except Exception as e:  # сеть нестабильна — пробуем ещё
             last = e
-            time.sleep(3 * (attempt + 1))
+            if attempt + 1 < tries:
+                time.sleep(3 * (attempt + 1))
+    # Ответ с кодом ошибки (403, 503) приходит быстро — это не «молчит».
+    if isinstance(last, urllib.error.HTTPError):
+        _mark_down(host, None)
+    elif patient is None:
+        _mark_down(host, time.time())
     raise last
+
+
+def _mark_down(host, when):
+    down = _cache("down.json")
+    if when is None and host not in down:
+        return
+    if when is None:
+        del down[host]
+    else:
+        down[host] = when
+    _cache_save("down.json", down)
 
 
 # ------------------------------------------------------------------ helpers
