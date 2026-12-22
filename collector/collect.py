@@ -1474,6 +1474,17 @@ def main():
             p = prev.get(rid, {"id": rid, "name": name, "operator": operator, "mode": "unknown", "queues": []})
             p.update({"ok": False, "error": str(e)[:200]})
             index.append(p)
+    # Аварии и ремонты по домам — отдельный файл; в списке областей только его хеш и время проверки.
+    # loop.sh до перезапуска может не знать о faults.py: графики важнее, поэтому ошибка здесь не мешает.
+    if not only or "zaporizhia" in only:
+        try:
+            import faults
+            for rid, info in faults.update(OUT, now, log).items():
+                for r in index:
+                    if r["id"] == rid:
+                        r["faults"] = info
+        except Exception as e:
+            log(f"  ошибка аварий: {e}")
     json.dump({"generatedAt": now.isoformat(timespec="seconds"), "regions": index},
               open(idx_path, "w"), ensure_ascii=False, indent=1)
     # Посты про аварийные, которые парсер не понял: сторож пришлёт их в Telegram (через issue).

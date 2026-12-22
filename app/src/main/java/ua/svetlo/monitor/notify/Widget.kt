@@ -18,6 +18,7 @@ import ua.svetlo.monitor.data.DataSource
 import ua.svetlo.monitor.data.I18n
 import ua.svetlo.monitor.data.OutageType
 import ua.svetlo.monitor.data.hm
+import ua.svetlo.monitor.data.now
 import ua.svetlo.monitor.data.tr
 import java.time.LocalDateTime
 
@@ -37,9 +38,10 @@ class Widget : AppWidgetProvider() {
                     I18n.lang = s.lang
                     val a = s.selected
                     val now = LocalDateTime.now(DataSource.Kyiv)
-                    val st = app.repository.now(a.region, a.queue, now)
+                    val st = app.repository.now(a, now)
                     // Заголовок короткий, чтобы влезал в виджет 2×1; режим области — цветом фона и второй строкой.
                     val (bg, title) = when {
+                        st.fault != null -> R.drawable.widget_bg_orange to (if (st.fault.kind == ua.svetlo.monitor.data.FaultKind.Fault) tr("Аварія", "Авария", "Fault") else tr("Ремонт", "Ремонт", "Repair"))
                         st.type == OutageType.Blackout -> R.drawable.widget_bg_black to tr("Блекаут", "Блэкаут", "Blackout")
                         st.type == OutageType.Emergency && st.lightOn == true -> R.drawable.widget_bg_red to tr("Світло є", "Свет есть", "Power on")
                         st.type == OutageType.Emergency && st.lightOn == false -> R.drawable.widget_bg_red to tr("Світла немає", "Света нет", "No power")
@@ -58,7 +60,8 @@ class Widget : AppWidgetProvider() {
                             st.lightOn == true -> tr("Вимкнуть о ", "Выключат в ", "Off at ") + it.hm() + day
                             else -> tr("Увімкнуть о ", "Включат в ", "On at ") + it.hm() + day
                         }
-                    } ?: if (st.lightOn == false && !st.tomorrowKnown) tr("Графіка на завтра ще немає", "Графика на завтра ещё нет", "No schedule for tomorrow yet") else null
+                    } ?: if (st.fault != null) tr("Час увімкнення невідомий", "Время включения неизвестно", "Return time unknown")
+                    else if (st.lightOn == false && !st.tomorrowKnown) tr("Графіка на завтра ще немає", "Графика на завтра ещё нет", "No schedule for tomorrow yet") else null
                     val sub = listOfNotNull(change, when {
                         st.type == OutageType.Blackout -> tr("графіки не діють", "графики не действуют", "schedules do not apply")
                         st.schedulesSuspended && st.lightOn != null -> tr("аварійні: за графіком, може не діяти", "аварийные: по графику, может не действовать", "emergency: by schedule, may not apply")

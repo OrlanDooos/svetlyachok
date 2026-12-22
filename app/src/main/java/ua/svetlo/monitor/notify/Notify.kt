@@ -37,6 +37,7 @@ import ua.svetlo.monitor.data.Settings
 import ua.svetlo.monitor.data.Slot
 import ua.svetlo.monitor.data.hm
 import ua.svetlo.monitor.data.tr
+import ua.svetlo.monitor.data.upcoming
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.util.concurrent.TimeUnit
@@ -45,6 +46,7 @@ object Notifications {
     const val REMIND = "remind"
     const val CHANGES = "changes"
     const val EMERGENCY = "emergency"
+    const val FAULTS = "faults"
     const val UPDATES = "updates"
     const val FEEDBACK = "feedback"
     /** Extra интента: какой экран открыть по нажатию на уведомление (маршрут навигации). */
@@ -59,6 +61,7 @@ object Notifications {
         nm.createNotificationChannel(NotificationChannel(REMIND, tr("Нагадування про відключення", "Напоминания об отключениях", "Outage reminders"), NotificationManager.IMPORTANCE_HIGH))
         nm.createNotificationChannel(NotificationChannel(CHANGES, tr("Зміни графіка", "Изменения графика", "Schedule changes"), NotificationManager.IMPORTANCE_DEFAULT))
         nm.createNotificationChannel(NotificationChannel(EMERGENCY, tr("Аварійні відключення", "Аварийные отключения", "Emergency outages"), NotificationManager.IMPORTANCE_HIGH))
+        nm.createNotificationChannel(NotificationChannel(FAULTS, tr("Аварії та ремонти за адресою", "Аварии и ремонты по адресу", "Faults and repairs at your address"), NotificationManager.IMPORTANCE_HIGH))
         nm.createNotificationChannel(NotificationChannel(UPDATES, tr("Оновлення застосунку", "Обновления приложения", "App updates"), NotificationManager.IMPORTANCE_DEFAULT))
         nm.createNotificationChannel(NotificationChannel(FEEDBACK, tr("Відповіді на відгуки", "Ответы на отзывы", "Feedback replies"), NotificationManager.IMPORTANCE_DEFAULT))
     }
@@ -116,6 +119,17 @@ object Reminders {
         }
         val fired = prefs.getStringSet("fired", emptySet())!!
         s.addresses.forEach { a ->
+            val faults = if (s.notifyFaults) repo.houseFaults(a.region, a.street, now) else null
+            // Ремонт в доме: напоминаем о начале, как об отключении по графику.
+            faults?.upcoming(now)?.let { f ->
+                val start = f.from!!; val end = f.to
+                val key = "${a.id}|${f.kind.wire}|$start"
+                val at = start.minusMinutes(s.remindMinutes.toLong())
+                if (s.remindMinutes > 0 && end != null) {
+                    val fireAt = if (at.isAfter(now)) at else if (key !in fired) now.plusSeconds(5) else null
+                    if (fireAt != null) add(fireAt, Reminder(Reminder.BEFORE, key, start, end, false, "${a.labelName} · ${f.title}", "", s.lang), quiet(s, fireAt))
+                }
+            }
             val mode = repo.summary(a.region)?.mode ?: RegionMode.Unknown
             // При аварийных график показываем, значит и напоминаем по нему (с пометкой). При блэкауте графиков нет.
             if (mode != RegionMode.Schedule && mode != RegionMode.Emergency) return@forEach
@@ -133,7 +147,9 @@ object Reminders {
                         add(fireAt, Reminder(Reminder.BEFORE, key, w.start, w.end, w.maybe, who, note, s.lang, a.region, a.queue), quiet(s, fireAt))
                     }
                 }
-                if (s.notifyPowerBack && !w.maybe && w.end.isAfter(now)) {
+                // В доме авария, и к концу окна её ещё не обещают устранить: «світло мають увімкнути» было бы неправдой.
+                val broken = faults?.any { it.activeAt(w.end) } == true
+                if (s.notifyPowerBack && !w.maybe && !broken && w.end.isAfter(now)) {
                     add(w.end, Reminder(Reminder.BACK, "${a.id}|${a.queue}|${w.end}", w.start, w.end, false, who, note, s.lang, a.region, a.queue), quiet(s, w.end))
                 }
             }
@@ -340,6 +356,7 @@ object Sync {
                     silent = quiet(s, now))
             }
         }
+        FaultAlerts.check(ctx, repo, s, now, quiet(s, now))
         // Пока качали график, человек мог поменять адрес или напоминания — берём настройки заново.
         Reminders.reschedule(ctx, repo, app.settings.flow.first())
         Widget.updateAll(ctx)
