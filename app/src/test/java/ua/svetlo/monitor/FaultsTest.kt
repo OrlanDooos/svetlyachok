@@ -116,6 +116,15 @@ class FaultsTest {
         assertTrue(end, end.endsWith("Зараз відключення за графіком до 21:00."))
     }
 
+    /** Будильник «Світло мають увімкнути» уже стоит, а в доме появилась авария. */
+    @Test fun powerBackReminderChecksFault() {
+        val r = ua.svetlo.monitor.notify.Reminder(ua.svetlo.monitor.notify.Reminder.BACK, "h|4.2|x", at.minusHours(2), at, false, "", "", Lang.Uk, "zaporizhia", "4.2")
+        assertFalse(ua.svetlo.monitor.notify.Reminders.faultAt(repo, listOf(home), r, at))
+        put(faultItem("fault", "2026-11-26T11:20", "2026-11-26T19:00"))
+        assertTrue(ua.svetlo.monitor.notify.Reminders.faultAt(repo, listOf(home), r, at))
+        assertFalse(ua.svetlo.monitor.notify.Reminders.faultAt(repo, listOf(home.copy(id = "other")), r, at))
+    }
+
     @Test fun plannedRepairOnceAndQuietEnd() {
         val p = HouseFault(FaultKind.Planned, LocalDateTime.of(2026, 11, 28, 10, 0), LocalDateTime.of(2026, 11, 28, 16, 0))
         val (a, s) = FaultAlerts.diff(repo, home, listOf(p), none, at)
