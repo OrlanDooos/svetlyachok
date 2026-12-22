@@ -1,7 +1,7 @@
-"""Раз в неделю пересобирает карты домов из OpenStreetMap (© участники OSM, ODbL).
+"""Каждый день пересобирает карты домов из OpenStreetMap (© участники OSM, ODbL).
 
 Для каждого города: граница (relation), дома, дороги, парки, вода и адресные точки
-качаем из Overpass по клеткам, затем gen_city_bin.py собирает бинарный файл карты.
+берём из ежедневной выгрузки страны (osm_extract.py), а если её нет — из Overpass по клеткам; затем gen_city_bin.py собирает бинарный файл карты.
 Результат: out/v1/maps/{id}.bin и out/v1/maps/index.json ({id: {"hash", "builtAt", ...}}).
 Если хоть одна клетка не скачалась, карту не публикуем: лучше старая полная, чем новая с дырами.
 
@@ -10,7 +10,9 @@
 а дома без адреса отправляем в очередь, которую сервер спрашивает у Visicom. Плюс «обзор»: точки адресов Visicom по клеткам,
 из них рисуем квадратами дома из списков облэнерго, которых нет в OSM. В публичный git эти адреса не попадают.
 """
-import hashlib, json, os, subprocess, sys, time, urllib.parse, urllib.request, datetime as dt
+import glob, hashlib, json, os, subprocess, sys, time, urllib.parse, urllib.request, datetime as dt
+
+import osm_extract
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SERVERS = ["https://overpass-api.de/api/interpreter", "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
@@ -45,9 +47,7 @@ def overpass(query):
     raise RuntimeError(f"overpass failed: {last}")
 
 
-def build(cid, rel, bbox, n, out_dir):
-    tiles = os.path.join("/tmp", f"tiles_{cid}")
-    os.makedirs(tiles, exist_ok=True)
+def overpass_tiles(rel, bbox, n, tiles):
     s, w, nn, e = bbox
     open(os.path.join(tiles, "boundary.json"), "wb").write(overpass(f"rel({rel});out geom;"))
     for i in range(n):
@@ -64,6 +64,19 @@ def build(cid, rel, bbox, n, out_dir):
         f'(node["addr:housenumber"]({s},{w},{nn},{e});relation["building"]["addr:housenumber"]({s},{w},{nn},{e}););out center tags;'))
     # Связки «улица → дома» (associatedStreet): номер дома стоит на здании, а улица — на отношении.
     open(os.path.join(tiles, "assoc.json"), "wb").write(overpass(f"area(id:{3600000000 + rel})->.a;relation[type=associatedStreet](area.a);out body;"))
+
+
+def build(cid, rel, bbox, n, out_dir):
+    tiles = os.path.join("/tmp", f"tiles_{cid}")
+    os.makedirs(tiles, exist_ok=True)
+    clean = lambda: [os.remove(f) for f in glob.glob(os.path.join(tiles, "*.json"))]
+    clean()
+    try:
+        osm_extract.fetch(rel, bbox, tiles)
+    except Exception as ex:
+        print(f"  выгрузка страны недоступна: {ex} — качаем из Overpass", flush=True)
+        clean()
+        overpass_tiles(rel, bbox, n, tiles)
     # Официальный список адресов облэнерго (его собирает collect.yml в ветку data): нужен для оценки номеров.
     region = json.load(open(os.path.join(HERE, f"{cid}.meta.json")))["region"]
     try:
@@ -132,7 +145,7 @@ def priority_first(queue, polys, center=None):
     return [q for _, q in first] + rest
 
 
-def build_private(cid, tiles, region, token, out_dir):
+def build_private(cid, tiles, region, token, out_dir, old=None):
     """Карта с адресами из своей базы: только на сервер. Плюс очередь домов без адреса."""
     open(os.path.join(tiles, "visicom.json"), "wb").write(server("GET", f"/addr/v1/{region}.json", token))
     # «Обзор»: точки и рамки всех адресов Visicom по клеткам — для домов из списков облэнерго, которых нет в OSM.
@@ -148,6 +161,7 @@ def build_private(cid, tiles, region, token, out_dir):
     cf = os.path.join(tiles, "cover.json")
     subprocess.run([sys.executable, os.path.join(HERE, "gen_city_bin.py"), tiles, target, os.path.join(HERE, f"{cid}.meta.json")],
                    check=True, env={**os.environ, "QUEUE_OUT": qf, "COVER_OUT": cf})
+    check_size(stamp(target), old)
     try:
         cells = json.load(open(cf))
         r = b'{"cells": 0}'
@@ -174,6 +188,17 @@ def build_private(cid, tiles, region, token, out_dir):
     return target
 
 
+def stamp(p):
+    return {"hash": hashlib.sha1(open(p, "rb").read()).hexdigest()[:12],
+            "builtAt": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), "bytes": os.path.getsize(p)}
+
+
+def check_size(new, old):
+    """Карта внезапно похудела на пятую часть — значит, данные пришли неполными: прошлую не заменяем."""
+    if old and new["bytes"] < old.get("bytes", 0) * 0.8:
+        raise RuntimeError(f"карта подозрительно маленькая: {new['bytes']} байт вместо {old['bytes']}")
+
+
 def main():
     out_dir = sys.argv[1]
     os.makedirs(out_dir, exist_ok=True)
@@ -188,27 +213,38 @@ def main():
             private_index = json.loads(server("GET", "/maps/v1/index.json", token))
         except Exception:
             pass
-    stamp = lambda p: {"hash": hashlib.sha1(open(p, "rb").read()).hexdigest()[:12],
-                       "builtAt": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), "bytes": os.path.getsize(p)}
+    # Когда в последний раз собрались публичная карта и карта на сервере: за этим следит collector/watchdog.py.
+    status_path = os.path.join(out_dir, "status.json")
+    status = json.load(open(status_path)) if os.path.exists(status_path) else {}
+    failed = []
     for cid, (rel, bbox, n) in CITIES.items():
         print(f"→ {cid}", flush=True)
         try:
             path, tiles, region = build(cid, rel, bbox, n, out_dir)
-            index[cid] = stamp(path)
+            new = stamp(path)
+            check_size(new, index.get(cid))
+            index[cid] = new
+            status.setdefault(cid, {})["public"] = new["builtAt"]
             print(f"  ok {index[cid]['hash']} {index[cid]['bytes']} байт", flush=True)
         except Exception as ex:
             print(f"  ошибка {cid}: {ex} — оставляем прошлую карту", flush=True)
+            failed.append(cid)
             continue
         if token:
             try:
-                p = build_private(cid, tiles, region, token, private_dir)
+                p = build_private(cid, tiles, region, token, private_dir, private_index.get(cid))
                 private_index[cid] = stamp(p)
+                status[cid]["server"] = private_index[cid]["builtAt"]
                 print(f"  на сервер: {private_index[cid]['hash']} {private_index[cid]['bytes']} байт", flush=True)
             except Exception as ex:
                 print(f"  карта с адресами базы не собрана: {ex}", flush=True)
+                failed.append(f"{cid} (сервер)")
     json.dump(index, open(idx_path, "w"), ensure_ascii=False, indent=1)
+    json.dump(status, open(status_path, "w"), indent=1)
     if token and private_index:
         server("PUT", "/maps/v1/index.json", token, json.dumps(private_index).encode())
+    if failed:
+        sys.exit(f"карта не пересобрана: {', '.join(failed)}")  # задача должна покраснеть, а не закончиться «успешно»
 
 
 if __name__ == "__main__":

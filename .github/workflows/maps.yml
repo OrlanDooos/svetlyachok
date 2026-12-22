@@ -24,11 +24,14 @@ jobs:
           if git fetch --depth 1 origin maps; then git --work-tree=out checkout origin/maps -- . ; git reset -q; fi
       - uses: actions/setup-python@v5
         with: { python-version: '3.12' }
+      - run: sudo apt-get update -q && sudo apt-get install -y -q osmium-tool
       - name: Build
         env:
           PINS_URL: ${{ vars.PINS_URL || 'https://svetlyachok-pins.svetlyachok.workers.dev' }}
         run: python3 collector/maps/build_maps.py out/v1/maps
       - name: Publish
+        # Публичную карту публикуем, даже если не собралась только серверная (задача всё равно покраснеет).
+        if: ${{ !cancelled() && hashFiles('out/v1/maps/index.json') != '' }}
         run: |
           cd out
           rm -rf .git && git init -q -b maps

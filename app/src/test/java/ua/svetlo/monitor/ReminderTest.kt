@@ -1,13 +1,16 @@
 package ua.svetlo.monitor
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import ua.svetlo.monitor.data.DaySchedule
 import ua.svetlo.monitor.data.Lang
+import ua.svetlo.monitor.data.Slot
 import ua.svetlo.monitor.notify.Reminder
 import java.time.LocalDateTime
 
@@ -42,6 +45,31 @@ class ReminderTest {
         val i = android.content.Intent()
         r.put(i)
         assertEquals(r, Reminder.from(i))
+    }
+
+    private val back = r.copy(kind = Reminder.BACK, region = "zp", queue = "3.1")
+    /** График на 3 декабря: отключения в указанные получасовые слоты. */
+    private fun day(vararg off: IntRange, known: Boolean = true) = { d: java.time.LocalDate ->
+        DaySchedule(d, List(48) { i -> if (off.any { i in it }) Slot.Off else Slot.On }, forecast = false, known = known && d == start.toLocalDate())
+    }
+
+    @Test fun backOnlyWhenScheduleSaysOn() {
+        assertTrue(back.stillTrue(back.end.plusSeconds(3), day(29..38)))
+        assertFalse("отключение продлили", back.stillTrue(back.end.plusSeconds(3), day(29..42)))
+        assertFalse("слишком рано", back.stillTrue(back.end.minusMinutes(30), day(29..38)))
+        assertFalse("опоздало до следующего отключения", back.stillTrue(back.end.plusHours(2), day(29..38, 43..46)))
+        assertFalse("графика нет", back.stillTrue(back.end, day(29..38, known = false)))
+    }
+
+    @Test fun backAtMidnightNeedsTomorrow() {
+        val midnight = back.copy(end = start.toLocalDate().plusDays(1).atStartOfDay())
+        assertFalse(midnight.stillTrue(midnight.end.plusSeconds(3), day(29..47)))
+    }
+
+    @Test fun beforeSkippedWhenOutageCancelled() {
+        assertTrue(r.stillTrue(start.minusMinutes(15), day(29..38)))
+        assertFalse(r.stillTrue(start.minusMinutes(15), day()))
+        assertTrue("графика нет — лучше предупредить", r.stillTrue(start.minusMinutes(15), day(known = false)))
     }
 }
 

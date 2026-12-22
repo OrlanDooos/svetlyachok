@@ -21,6 +21,7 @@ STALE_MIN = 45        # данные старше — сборщик, похож
 # короткие сбои — не повод будить человека. Если из-за сбоя пропал график на сегодня, сработает
 # отдельная проверка «нет графика».
 BROKEN_MIN = 180
+MAPS_HOURS = 50       # карту собирают раз в сутки: тревога после двух пропусков подряд
 FAULTS_MIN = 360      # столько минут список аварий по домам может не обновляться
 TODAY_HOUR = 7        # с этого часа график на сегодня обязан быть
 
@@ -63,6 +64,27 @@ def problems(root, now):
             out[f"today:{rid}"] = (f"{name}: нет графика на {today}",
                                    f"В приложении у этой области «нет графика». Источник: {body.get('source')}.\n"
                                    f"Есть дни: {', '.join(sorted(body.get('days') or {})) or 'нет'}.")
+    return out
+
+
+def maps_problems(root, now):
+    """Карты домов, которые давно не пересобирались. None — сведений о картах в этой папке нет."""
+    folder = os.path.join(root, "v1", "maps")
+    if not os.path.exists(os.path.join(folder, "index.json")):
+        return None
+    built = {cid: {"public": m["builtAt"]} for cid, m in json.load(open(os.path.join(folder, "index.json"))).items()}
+    if os.path.exists(os.path.join(folder, "status.json")):
+        for cid, st in json.load(open(os.path.join(folder, "status.json"))).items():
+            built.setdefault(cid, {}).update(st)
+    out = {}
+    for cid, st in built.items():
+        for kind, when in st.items():
+            hours = (now - dt.datetime.fromisoformat(when)).total_seconds() / 3600
+            if hours > MAPS_HOURS:
+                what = "карта на сервере" if kind == "server" else "карта"
+                out[f"maps:{cid}:{kind}"] = (f"{cid}: {what} не обновлялась {int(hours // 24)} дн.",
+                                             f"Последняя удачная сборка: {when}. Приложение показывает прошлую карту. "
+                                             "Смотрите задачу Build maps (maps.yml) в Actions.")
     return out
 
 
@@ -115,6 +137,8 @@ def sync(found, managed=lambda key: True):
 def main():
     root = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(__file__), "out")
     found = problems(root, dt.datetime.now(KYIV))
+    maps = maps_problems(root, dt.datetime.now(KYIV))
+    found.update(maps or {})
     posts = unclassified(root)
     found.update(posts or {})
     for k, (t, _) in found.items():
@@ -122,7 +146,7 @@ def main():
     if os.environ.get("GITHUB_TOKEN") and os.environ.get("GITHUB_REPOSITORY"):
         # Issue про непонятный пост сам не закрывается (пост просто уходит из ленты, а разбор
         # так и не исправлен): его закрывают вручную после правки сборщика.
-        sync(found, managed=lambda key: not key.startswith("post:"))
+        sync(found, managed=lambda key: not key.startswith("post:") and (maps is not None or not key.startswith("maps:")))
 
 
 if __name__ == "__main__":
