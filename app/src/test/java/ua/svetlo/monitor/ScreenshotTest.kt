@@ -95,6 +95,20 @@ class ScreenshotTest(private val device: String, private val qualifiers: String)
     @Test fun homeZpDark() = shot("home_zp_dark", Routes.Home, on.copy(selectedId = "parents", theme = ThemeMode.Dark))
     /** Свет выключен, до включения меньше 30 минут: подсказка «можуть дати раніше». */
     @Test fun homeEarlyOn() = shot("home_early_on", Routes.Home, at = LocalDateTime.of(2026, 11, 26, 21, 40))
+    /** Авария в доме: оранжевый статус, срок, ремонт впереди. Адрес «parents» — Соборний проспект, 151. */
+    private fun withFault(vararg f: String, block: () -> Unit) {
+        val regions = org.json.JSONObject(javaClass.getResource("/fixtures/regions.json")!!.readText())
+        val arr = regions.getJSONArray("regions")
+        for (i in 0 until arr.length()) arr.getJSONObject(i).let { if (it.getString("id") == "zaporizhia") it.put("faults", org.json.JSONObject("""{"hash":"t","checkedAt":"2026-11-26T14:35:00+02:00"}""")) }
+        (repo as LiveRepository).store.put("regions.json", regions.toString())
+        repo.store.put("faults-zaporizhia.json", faultsJson(*f))
+        block()
+    }
+    private val atFault = on.copy(selectedId = "parents")
+    @Test fun homeFault() = withFault(faultItem("fault", "2026-11-26T11:20", "2026-11-26T19:00"), faultItem("planned", "2026-11-28T10:00", "2026-11-28T16:00")) { shot("home_fault", Routes.Home, atFault) }
+    @Test fun homeFaultDark() = withFault(faultItem("fault", "2026-11-25T20:12", null)) { shot("home_fault_dark", Routes.Home, atFault.copy(theme = ThemeMode.Dark, lang = Lang.Ru)) }
+    @Test fun homeRepairLarge() = withFault(faultItem("planned", "2026-11-26T10:00", "2026-11-26T16:00")) { shot("home_repair_large", Routes.Home, atFault.copy(largeText = true)) }
+    @Test fun addressesFault() = withFault(faultItem("fault", "2026-11-26T11:20", "2026-11-26T19:00")) { shot("addresses_fault", Routes.Addresses, atFault) }
     @Test fun homeLargeText() = shot("home_large", Routes.Home, on.copy(largeText = true))
     @Test fun homeSystemFont() = shot("home_font130", Routes.Home, fontScale = 1.3f)
     @Test fun map() = shot("map", Routes.Map)
