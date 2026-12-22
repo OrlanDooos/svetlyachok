@@ -93,9 +93,13 @@ class CheckReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         // Следующую ставим сразу: если сети нет и проверка упадёт, цепочка не должна прерваться.
         Reliability.armCheck(ctx, force = true)
+        Sensor.ensure(ctx)
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
-            try { withTimeoutOrNull(25_000) { runCatching { Sync.run(ctx) } } } finally { pending.finish() }
+            try { withTimeoutOrNull(25_000) {
+                launch { runCatching { HomeWatch.run(ctx) } }
+                runCatching { Sync.run(ctx) }
+            } } finally { pending.finish() }
         }
     }
 }

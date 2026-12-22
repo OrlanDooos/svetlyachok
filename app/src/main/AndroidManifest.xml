@@ -13,6 +13,11 @@
     <!-- Самообновление: приложение само скачивает новый APK и открывает системный установщик. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!-- «Світло за фактом»: телефон-датчик следит за зарядкой службой с постоянным уведомлением. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
     <application
         android:name=".SvetloApp"
         android:label="@string/app_name"
@@ -40,6 +45,11 @@
         </provider>
         <receiver android:name=".notify.AlarmReceiver" android:exported="false" />
         <receiver android:name=".notify.CheckReceiver" android:exported="false" />
+        <receiver android:name=".notify.SensorReceiver" android:exported="false" />
+        <service android:name=".notify.SensorService" android:exported="false" android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Phone left on a charger as a mains power sensor: reports to the family when charging power is lost or restored." />
+        </service>
         <receiver android:name=".notify.BootReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

@@ -44,11 +44,16 @@ object Notifications {
     const val EMERGENCY = "emergency"
     const val UPDATES = "updates"
     const val FEEDBACK = "feedback"
+    /** «Світло за фактом»: сообщения о доме и постоянное уведомление телефона-датчика. */
+    const val HOME = "home"
+    const val SENSOR = "sensor"
     /** Extra интента: какой экран открыть по нажатию на уведомление (маршрут навигации). */
     const val OPEN = "open"
     /** Номера уведомлений: у каждого вида свой, чтобы одно не затирало другое. */
     const val ID_UPDATE = 300
     const val ID_FEEDBACK = 301
+    const val ID_SENSOR = 302
+    const val ID_HOME = 10_000
 
     fun createChannels(ctx: Context) {
         if (Build.VERSION.SDK_INT < 26) return
@@ -58,6 +63,8 @@ object Notifications {
         nm.createNotificationChannel(NotificationChannel(EMERGENCY, tr("Аварійні відключення", "Аварийные отключения", "Emergency outages"), NotificationManager.IMPORTANCE_HIGH))
         nm.createNotificationChannel(NotificationChannel(UPDATES, tr("Оновлення застосунку", "Обновления приложения", "App updates"), NotificationManager.IMPORTANCE_DEFAULT))
         nm.createNotificationChannel(NotificationChannel(FEEDBACK, tr("Відповіді на відгуки", "Ответы на отзывы", "Feedback replies"), NotificationManager.IMPORTANCE_DEFAULT))
+        nm.createNotificationChannel(NotificationChannel(HOME, tr("Світло за фактом", "Свет по факту", "Actual power"), NotificationManager.IMPORTANCE_HIGH))
+        nm.createNotificationChannel(NotificationChannel(SENSOR, tr("Телефон-датчик", "Телефон-датчик", "Sensor phone"), NotificationManager.IMPORTANCE_LOW))
     }
 
     fun allowed(ctx: Context): Boolean =
@@ -256,6 +263,7 @@ class BootReceiver : BroadcastReceiver() {
         RefreshWorker.schedule(ctx)
         RefreshWorker.runOnce(ctx)
         Reliability.armCheck(ctx, force = true)
+        Sensor.ensure(ctx)
         val pending = goAsync()
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
             try { runCatching { Reliability.rescheduleLocal(ctx) } } finally { pending.finish() }
@@ -327,6 +335,8 @@ class RefreshWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
             }
         }
         runCatching { ua.svetlo.monitor.data.Stats.ping(applicationContext, s.selected.region, fg = false) }
+        Sensor.ensure(applicationContext)
+        runCatching { HomeWatch.run(applicationContext) }
         if (!Sync.run(applicationContext)) return Result.retry()
         notifyUpdate(s)
         return Result.success()

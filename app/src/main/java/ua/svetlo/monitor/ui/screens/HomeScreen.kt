@@ -102,6 +102,7 @@ fun HomeScreen(
     onNotif: () -> Unit,
     onSelect: (String) -> Unit,
     onRefresh: () -> Unit = {},
+    onHomeLink: () -> Unit = {},
 ) {
     LaunchedEffect(Unit) { onRefresh() }
     val addr = s.selected
@@ -116,7 +117,7 @@ fun HomeScreen(
     val backupProblem = stale || repo.summary(addr.region)?.ok == false || state.sourceNote != null ||
         (state.lightOn == null && !state.regionOnly && !state.schedulesSuspended)
     if (LocalLargeText.current) {
-        LargeHome(s, state, now, onAddresses, onSchedule, onDetail, backup = { BackupSourcesCard(addr.region, backupProblem) })
+        LargeHome(s, state, now, onAddresses, onSchedule, onDetail, fact = { HomeLinkCards(now, onHomeLink) }, backup = { BackupSourcesCard(addr.region, backupProblem) })
         return
     }
     val w = LocalWindow.current
@@ -127,7 +128,10 @@ fun HomeScreen(
         ua.svetlo.monitor.ui.components.UpdateBanner()
         if (s.remindMinutes > 0 || s.notifyPowerBack) ua.svetlo.monitor.ui.components.ReliabilityCard()
     }
-    val status: @Composable () -> Unit = { StatusCard(state, now, supported, s.selected.queue) }
+    val status: @Composable () -> Unit = {
+        StatusCard(state, now, supported, s.selected.queue)
+        HomeLinkCards(now, onHomeLink)
+    }
     val todayCard: @Composable () -> Unit = {
         SCard(onClick = onDetail) {
             SectionHeader(tr("Сьогодні за графіком", "Сегодня по графику", "Today's schedule"), tr("Детально", "Подробно", "Details"), onDetail)
@@ -360,7 +364,7 @@ private fun EmergencyBlock(state: NowState, color: Color) {
 
 /** Упрощённая главная для режима крупного шрифта: контрастно, только главное. */
 @Composable
-private fun LargeHome(s: Settings, state: NowState, now: LocalDateTime, onAddresses: () -> Unit, onSchedule: () -> Unit, onDetail: () -> Unit, backup: @Composable () -> Unit = {}) {
+private fun LargeHome(s: Settings, state: NowState, now: LocalDateTime, onAddresses: () -> Unit, onSchedule: () -> Unit, onDetail: () -> Unit, fact: @Composable () -> Unit = {}, backup: @Composable () -> Unit = {}) {
     val c = Svetlo.colors
     val w = LocalWindow.current
     val bg = when {
@@ -424,6 +428,7 @@ private fun LargeHome(s: Settings, state: NowState, now: LocalDateTime, onAddres
                 if (!openEnd) Text(tr("Увімкнуть о ${b.hm()}", "Включат в ${b.hm()}", "On at ${b.hm()}"), style = Type.bodyBold.copy(fontSize = 18.sp), color = c.ink2)
             }
         }
+        fact()
         PrimaryButton(tr("Графік по годинах", "График по часам", "Hourly schedule"), onDetail, Modifier.fillMaxWidth().heightIn(min = 72.dp), outlined = true)
         PrimaryButton(tr("Графік на завтра", "График на завтра", "Tomorrow's schedule"), onSchedule, Modifier.fillMaxWidth().heightIn(min = 72.dp), outlined = true)
         backup()

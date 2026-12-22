@@ -15,7 +15,8 @@ database_id = "cd6ca06d-5fac-477e-8155-71ae29500cbd"
 # Секреты задаются отдельно и в репозиторий не попадают: TG_BOT_TOKEN, TG_CLAIM, ADMIN_KEY.
 [triggers]
 # */10 — бот; каждую минуту — заполнение адресов из Visicom (visicom.js, в пределах VISICOM_DAILY).
-crons = ["*/10 * * * *", "* * * * *"]
+# каждые 2 минуты — телефоны-датчики, которые замолчали (home.js).
+crons = ["*/10 * * * *", "* * * * *", "*/2 * * * *"]
 
 [vars]
 PUBLIC_URL = "https://svetlyachok-pins.svetlyachok.workers.dev"

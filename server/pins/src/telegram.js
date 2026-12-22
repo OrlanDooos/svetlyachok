@@ -1,5 +1,5 @@
 // Личный Telegram-бот владельца «Светлячка»: присылает ему отзывы из приложения, новые APK и тревоги сторожа.
-// Бот односторонний: пишет только владельцу. Владелец привязывается один раз: /start <TG_CLAIM>.
+// Близким владельцев телефонов-датчиков бот пишет о свете (home.js); всё остальное — только владельцу. Владелец привязывается один раз: /start <TG_CLAIM>.
 //
 // Секреты Worker (не в репозитории): TG_BOT_TOKEN — токен от @BotFather, TG_CLAIM — одноразовый код привязки,
 // ADMIN_KEY — ключ для POST /admin/* (выкладка APK из сборки). Без TG_BOT_TOKEN всё молча выключено.
@@ -14,6 +14,7 @@
 // POST /tg-setup         — сразу поставить webhook (иначе это сделает cron).
 // cron каждые 10 мин      — ставит webhook, следит за issues сторожа и свежестью данных в D1.
 
+import { command as homeCommand } from "./home.js";
 import { collect as statsCollect, snapshot as statsSnapshot, statsText } from "./stats.js";
 
 const REPO = "OrlanDooos/svetlyachok";
@@ -44,7 +45,7 @@ async function kvGet(env, k) {
 }
 const kvSet = (env, k, v) => env.DB.prepare("INSERT OR REPLACE INTO kv (k, v) VALUES (?1, ?2)").bind(k, String(v)).run();
 
-async function tg(env, method, body) {
+export async function tg(env, method, body) {
   const isForm = body instanceof FormData;
   const r = await fetch(`https://api.telegram.org/bot${env.TG_BOT_TOKEN}/${method}`, {
     method: "POST", body: isForm ? body : JSON.stringify(body),
@@ -198,6 +199,9 @@ async function webhook(req, env, json) {
   const chat = String(m.chat.id), text = (m.text || "").trim();
   const owner = await kvGet(env, "owner");
   const reply = t => tg(env, "sendMessage", { chat_id: chat, text: t, parse_mode: "HTML" });
+  const home = await homeCommand(env, chat, text);
+  if (home) { await reply(home); return json({ ok: true }); }
+  if (chat !== owner && m.chat.type !== "private") return json({ ok: true });   // в группах на остальное молчим
   if (chat === owner) {
     if (await ownerReply(env, m, reply)) { /* ответ на отзыв */ }
     else if (text === "/status") await reply(await statusText(env));
@@ -208,7 +212,7 @@ async function webhook(req, env, json) {
     await kvSet(env, "owner", chat);
     await reply("✅ Готово. Теперь сюда будут приходить отзывы из «Світлячка», новые APK и тревоги сторожа.\n/status — состояние сборщика.");
   } else {
-    await reply("Это личный бот уведомлений приложения «Світлячок». Отзыв можно оставить в самом приложении: Ще → Написати відгук.");
+    await reply("Це бот застосунку «Світлячок». Щоб отримувати повідомлення про світло вдома, відкрийте посилання з телефона-датчика (Ще → Світло за фактом). Відгук можна залишити в застосунку: Ще → Написати відгук.");
   }
   return json({ ok: true });
 }

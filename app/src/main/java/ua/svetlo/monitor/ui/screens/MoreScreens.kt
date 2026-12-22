@@ -168,6 +168,7 @@ fun MoreScreen(s: Settings, nav: (String) -> Unit, update: ((Settings) -> Settin
             val rows = listOf(
                 Triple(tr("Мої адреси", "Мои адреса", "My addresses"), "${s.addresses.size}", Routes.Addresses) to (Icons.Rounded.Home to (Status.Green to c.greenSoft)),
                 Triple(tr("Встигну?", "Успею?", "Will I make it?"), tr("прання, бойлер…", "стирка, бойлер…", "laundry, water heater…"), Routes.Windows) to (Bolt to (Status.Yellow to c.yellowSoft)),
+                Triple(tr("Світло за фактом", "Свет по факту", "Actual power"), "", Routes.HomeLink) to (Icons.Rounded.Groups to (Status.Green to c.greenSoft)),
                 Triple(tr("Області і джерела даних", "Области и источники данных", "Oblasts and data sources"), "", Routes.Sources) to (Icons.Rounded.Public to (c.accent to c.accentSoft)),
                 Triple(tr("Віджет", "Виджет", "Widget"), "", Routes.Widgets) to (Icons.Rounded.Widgets to (Status.Blue to Color(0x223B82F6))),
                 Triple(tr("Написати відгук", "Написать отзыв", "Send feedback"), feedbackBadge, Routes.feedback()) to (Icons.Rounded.Feedback to (Status.Orange to Color(0x22F97316))),

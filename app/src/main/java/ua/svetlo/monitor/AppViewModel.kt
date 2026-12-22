@@ -34,6 +34,7 @@ open class SvetloApp : Application() {
         Notifications.createChannels(this)
         RefreshWorker.schedule(this)
         ua.svetlo.monitor.notify.Reliability.armCheck(this, force = false)
+        ua.svetlo.monitor.notify.Sensor.ensure(this)
     }
 }
 
@@ -74,6 +75,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // Пока приложение открыто, проверяем графики каждую минуту (сборщик тоже работает раз в минуту).
             while (true) {
                 refresh()
+                launch { runCatching { ua.svetlo.monitor.notify.HomeWatch.run(getApplication()) } }
                 delay(60_000)
             }
         }
