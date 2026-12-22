@@ -20,6 +20,8 @@ data class Settings(
     val notifyChanges: Boolean = true,
     val notifyPowerBack: Boolean = true,
     val notifyEmergency: Boolean = true,
+    /** Аварии и ремонты в доме пользователя (HouseFault). */
+    val notifyFaults: Boolean = true,
     val quietNight: Boolean = false,
     val addresses: List<Address> = DefaultAddresses,
     val selectedId: String = DefaultAddresses.first().id,
@@ -52,6 +54,7 @@ class SettingsStore(private val ctx: Context) {
         val nChanges = booleanPreferencesKey("n_changes")
         val nBack = booleanPreferencesKey("n_back")
         val nEmergency = booleanPreferencesKey("n_emergency")
+        val nFaults = booleanPreferencesKey("n_faults")
         val quiet = booleanPreferencesKey("quiet")
         val addresses = stringPreferencesKey("addresses")
         val selected = stringPreferencesKey("selected")
@@ -86,6 +89,7 @@ class SettingsStore(private val ctx: Context) {
             notifyChanges = this[K.nChanges] ?: d.notifyChanges,
             notifyPowerBack = this[K.nBack] ?: d.notifyPowerBack,
             notifyEmergency = this[K.nEmergency] ?: d.notifyEmergency,
+            notifyFaults = this[K.nFaults] ?: d.notifyFaults,
             quietNight = this[K.quiet] ?: d.quietNight,
             addresses = addrs,
             selectedId = this[K.selected]?.takeIf { id -> addrs.any { it.id == id } } ?: addrs.first().id,
@@ -105,6 +109,7 @@ class SettingsStore(private val ctx: Context) {
             p[K.nChanges] = s.notifyChanges
             p[K.nBack] = s.notifyPowerBack
             p[K.nEmergency] = s.notifyEmergency
+            p[K.nFaults] = s.notifyFaults
             p[K.quiet] = s.quietNight
             p[K.addresses] = encode(s.addresses)
             p[K.selected] = s.selectedId

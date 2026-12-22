@@ -17,6 +17,8 @@ interface OutageRepository {
     fun queues(region: String): List<String>
     fun schedule(region: String, queue: String, date: LocalDate): DaySchedule
     fun now(region: String, queue: String, at: LocalDateTime): NowState
+    /** Аварии и ремонты дома по списку облэнерго; null — списка для области нет или он устарел. */
+    fun houseFaults(region: String, address: String?, at: LocalDateTime): List<HouseFault>?
     fun regions(): List<RegionStatus>
     fun area(region: String, queue: String): AreaStats?
     fun queueOffNow(region: String, queue: String, at: LocalDateTime): OutageType

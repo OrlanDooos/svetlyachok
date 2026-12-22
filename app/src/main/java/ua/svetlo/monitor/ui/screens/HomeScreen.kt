@@ -59,15 +59,21 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ua.svetlo.monitor.data.FaultKind
+import ua.svetlo.monitor.data.HouseFault
 import ua.svetlo.monitor.data.NowState
 import ua.svetlo.monitor.data.OutageRepository
 import ua.svetlo.monitor.data.OutageType
 import ua.svetlo.monitor.data.Settings
 import ua.svetlo.monitor.data.between
+import ua.svetlo.monitor.data.current
 import ua.svetlo.monitor.data.formatDuration
 import ua.svetlo.monitor.data.hm
+import ua.svetlo.monitor.data.now
 import ua.svetlo.monitor.data.ruDayMonth
 import ua.svetlo.monitor.data.ruLong
+import ua.svetlo.monitor.data.scheduledOnAfter
+import ua.svetlo.monitor.data.upcoming
 import ua.svetlo.monitor.ui.BottomBarSpace
 import ua.svetlo.monitor.ui.LocalWindow
 import ua.svetlo.monitor.ui.components.BackupSourcesCard
@@ -105,7 +111,12 @@ fun HomeScreen(
 ) {
     LaunchedEffect(Unit) { onRefresh() }
     val addr = s.selected
-    val state = repo.now(addr.region, addr.queue, now)
+    // plan — только график очереди; state — с учётом аварии или ремонта именно в этом доме.
+    val plan = repo.now(addr.region, addr.queue, now)
+    val state = repo.now(addr, now)
+    val faults = repo.houseFaults(addr.region, addr.street, now)
+    val upcoming = faults?.upcoming(now)
+    val faultThen = state.fault?.to?.takeIf { it.isAfter(now) }?.let { repo.scheduledOnAfter(addr, it) }
     val today = repo.schedule(addr.region, addr.queue, now.toLocalDate())
     val tomorrow = repo.schedule(addr.region, addr.queue, now.toLocalDate().plusDays(1))
     val supported = repo.summary(addr.region) != null
@@ -114,34 +125,37 @@ fun HomeScreen(
     // тогда раскрываем запасные официальные источники.
     val stale = state.updatedAt?.let { java.time.Duration.between(it, java.time.OffsetDateTime.now()).toMinutes() > 45 } ?: true
     val backupProblem = stale || repo.summary(addr.region)?.ok == false || state.sourceNote != null ||
-        (state.lightOn == null && !state.regionOnly && !state.schedulesSuspended)
+        (plan.lightOn == null && !plan.regionOnly && !plan.schedulesSuspended)
     if (LocalLargeText.current) {
-        LargeHome(s, state, now, onAddresses, onSchedule, onDetail, backup = { BackupSourcesCard(addr.region, backupProblem) })
+        LargeHome(s, state, now, faultThen, upcoming, onAddresses, onSchedule, onDetail, backup = { BackupSourcesCard(addr.region, backupProblem) })
         return
     }
     val w = LocalWindow.current
     val header: @Composable () -> Unit = {
         HomeHeader(s, now, onAddresses, onNotif)
         AddressChips(s, onSelect)
-        StatusChips(s, state, onRefresh)
+        StatusChips(s, plan, onRefresh)
         ua.svetlo.monitor.ui.components.UpdateBanner()
         if (s.remindMinutes > 0 || s.notifyPowerBack) ua.svetlo.monitor.ui.components.ReliabilityCard()
     }
-    val status: @Composable () -> Unit = { StatusCard(state, now, supported, s.selected.queue) }
+    val status: @Composable () -> Unit = { 
+        StatusCard(state, now, supported, s.selected.queue, faultThen)
+        upcoming?.let { UpcomingRepairCard(it, now) }
+    }
     val todayCard: @Composable () -> Unit = {
         SCard(onClick = onDetail) {
             SectionHeader(tr("Сьогодні за графіком", "Сегодня по графику", "Today's schedule"), tr("Детально", "Подробно", "Details"), onDetail)
             val frac = (now.hour * 60 + now.minute) / 1440f
-            if (state.schedulesSuspended) {
+            if (plan.schedulesSuspended) {
                 Text(tr("Діють аварійні відключення: графік може не діяти, світло можуть вимкнути й поза ним.", "Действуют аварийные отключения: график может не действовать, свет могут выключить и вне его.", "Emergency outages are in effect: the schedule may not apply, power may be cut outside it."), style = Type.small, color = Svetlo.colors.redInk)
             }
             if (!today.known) {
                 Text(tr("Графік на сьогодні ще не опубліковано.", "График на сегодня ещё не опубликован.", "Today's schedule has not been published yet."), style = Type.small, color = Svetlo.colors.ink2)
             }
-            DayBar(today.slots, nowFraction = frac, override = if ((state.schedulesSuspended && state.lightOn == null) || !today.known) Svetlo.colors.track else null, offColor = offColor)
+            DayBar(today.slots, nowFraction = frac, override = if ((plan.schedulesSuspended && plan.lightOn == null) || !today.known) Svetlo.colors.track else null, offColor = offColor)
             HourLabels()
             FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                ua.svetlo.monitor.ui.components.ScheduleLegend(offColor, early = today.known && !(state.schedulesSuspended && state.lightOn == null) && ua.svetlo.monitor.data.earlyOnSlots(today.slots).isNotEmpty())
+                ua.svetlo.monitor.ui.components.ScheduleLegend(offColor, early = today.known && !(plan.schedulesSuspended && plan.lightOn == null) && ua.svetlo.monitor.data.earlyOnSlots(today.slots).isNotEmpty())
             }
         }
     }
@@ -158,14 +172,14 @@ fun HomeScreen(
         }
     }
     val why: @Composable () -> Unit = {
-        val att = state.attention
-        if (state.schedulesSuspended || !att.isNullOrBlank()) {
-            SCard(color = if (state.schedulesSuspended) Svetlo.colors.redSoft else Svetlo.colors.surface) {
-                Text(if (state.schedulesSuspended) tr("Чому графік може не діяти?", "Почему график может не действовать?", "Why may the schedule not apply?") else tr("Повідомлення оператора", "Сообщение оператора", "Operator's message"),
+        val att = plan.attention
+        if (plan.schedulesSuspended || !att.isNullOrBlank()) {
+            SCard(color = if (plan.schedulesSuspended) Svetlo.colors.redSoft else Svetlo.colors.surface) {
+                Text(if (plan.schedulesSuspended) tr("Чому графік може не діяти?", "Почему график может не действовать?", "Why may the schedule not apply?") else tr("Повідомлення оператора", "Сообщение оператора", "Operator's message"),
                     style = Type.section, color = Svetlo.colors.ink, modifier = Modifier.semantics { heading() })
                 Text(att ?: tr("Оператор оголосив аварійні відключення. Поки вони діють, світло можуть вимикати поза графіком черги.", "Оператор объявил аварийные отключения. Пока они действуют, свет могут выключать вне графика очереди.", "The operator announced emergency outages. While they are in effect, power may be cut outside your queue's schedule."),
                     style = Type.small.copy(lineHeight = 21.sp), color = Svetlo.colors.ink2)
-                Text(tr("Джерело: ${state.operator ?: "обленерго"}", "Источник: ${state.operator ?: "облэнерго"}", "Source: ${state.operator ?: "oblenergo"}"), style = Type.caption, color = Svetlo.colors.muted,
+                Text(tr("Джерело: ${plan.operator ?: "обленерго"}", "Источник: ${plan.operator ?: "облэнерго"}", "Source: ${plan.operator ?: "oblenergo"}"), style = Type.caption, color = Svetlo.colors.muted,
                     modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onSources).padding(vertical = 4.dp))
             }
         }
@@ -253,10 +267,11 @@ private fun StatusChips(s: Settings, state: NowState, onRefresh: () -> Unit) {
 }
 
 @Composable
-private fun StatusCard(state: NowState, now: LocalDateTime, supported: Boolean, queue: String) {
+private fun StatusCard(state: NowState, now: LocalDateTime, supported: Boolean, queue: String, faultThen: LocalDateTime? = null) {
     val c = Svetlo.colors
     val (color, soft) = when {
         state.type == OutageType.Blackout -> Status.Black to c.blackSoft
+        state.fault != null -> if (state.type == OutageType.LocalFault) Status.Orange to c.orangeSoft else Status.Blue to c.blueSoft
         state.type == OutageType.Emergency -> Status.Red to c.redSoft
         state.regionOnly && state.type == OutageType.Stabilization -> Status.Yellow to c.yellowSoft
         state.regionOnly && state.type == OutageType.None -> Status.Green to c.greenSoft
@@ -281,6 +296,7 @@ private fun StatusCard(state: NowState, now: LocalDateTime, supported: Boolean, 
                 Text(t, style = Type.display, color = c.ink, textAlign = TextAlign.Center, modifier = Modifier.semantics { heading() })
             }
             when {
+                state.fault != null -> FaultBlock(state.fault, now, faultThen)
                 state.schedulesSuspended && state.lightOn != null -> { ScheduledBlock(state, now); EmergencyNote() }
                 state.schedulesSuspended -> EmergencyBlock(state, color)
                 state.regionOnly -> Text(regionOnlyNote(state), style = Type.body, color = c.ink2, textAlign = TextAlign.Center)
@@ -293,6 +309,44 @@ private fun StatusCard(state: NowState, now: LocalDateTime, supported: Boolean, 
             }
             state.sourceNote?.let { Text(it, style = Type.caption, color = c.muted, textAlign = TextAlign.Center) }
         }
+    }
+}
+
+/** Авария или ремонт в этом доме: что случилось, когда обещают свет и что будет по графику после. */
+@Composable
+private fun FaultBlock(f: HouseFault, now: LocalDateTime, scheduledOn: LocalDateTime?) {
+    val c = Svetlo.colors
+    val fault = f.kind == FaultKind.Fault
+    Pill(f.title, bg = if (fault) c.orangeSoft else c.blueSoft, fg = if (fault) c.orangeInk else c.blueInk, border = null, dot = if (fault) Status.Orange else Status.Blue)
+    Text(f.untilText(now), style = Type.bodyBold, color = c.ink, textAlign = TextAlign.Center)
+    f.to?.takeIf { it.isAfter(now) }?.let { Text(formatDuration(between(now, it)), style = Type.number, color = c.ink) }
+    scheduledOn?.let { Text(faultScheduleNote(it), style = Type.body, color = c.ink2, textAlign = TextAlign.Center) }
+    Text(tr("За даними обленерго", "По данным облэнерго", "According to the oblenergo") + (f.from?.let { " · " + tr("з", "с", "since") + " " + (if (it.toLocalDate() == now.toLocalDate()) "" else it.toLocalDate().ruDayMonth() + " ") + it.hm() } ?: ""),
+        style = Type.caption, color = c.muted, textAlign = TextAlign.Center)
+}
+
+private fun faultScheduleNote(on: LocalDateTime) = tr("Після цього ще діятиме відключення за графіком до ${on.hm()}", "После этого ещё будет отключение по графику до ${on.hm()}", "A scheduled outage will still be on after that, until ${on.hm()}")
+
+/** Назначенный ремонт в этом доме. */
+@Composable
+private fun UpcomingRepairCard(f: HouseFault, now: LocalDateTime) {
+    val c = Svetlo.colors
+    SCard(Modifier.fillMaxWidth(), color = c.blueSoft) {
+        Text(f.title, style = Type.section, color = c.blueInk, modifier = Modifier.semantics { heading() })
+        Text(tr("За вашою адресою не буде світла", "По вашему адресу не будет света", "No power at your address") + " ${f.spanText(now)}.", style = Type.body, color = c.ink)
+    }
+}
+
+/** В карточке дома на карте: авария или ремонт сейчас, иначе ближайший ремонт. */
+@Composable
+internal fun HouseFaultNote(faults: List<HouseFault>?, now: LocalDateTime) {
+    val c = Svetlo.colors
+    val cur = faults?.current(now)
+    val f = cur ?: faults?.upcoming(now) ?: return
+    val fault = f.kind == FaultKind.Fault
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(if (fault) c.orangeSoft else c.blueSoft).padding(14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(if (fault) tr("Аварія в цьому будинку", "Авария в этом доме", "Fault in this building") else f.title, style = Type.bodyBold, color = if (fault) c.orangeInk else c.blueInk)
+        Text(if (cur != null) f.untilText(now) else tr("Світла не буде", "Света не будет", "No power") + " ${f.spanText(now)}.", style = Type.small, color = c.ink)
     }
 }
 
@@ -334,7 +388,7 @@ private fun ScheduledBlock(state: NowState, now: LocalDateTime) {
  * Только подсказка, график остаётся источником правды.
  */
 internal fun earlyOnHint(state: NowState, now: LocalDateTime): String? {
-    if (state.lightOn != false) return null
+    if (state.lightOn != false || state.fault != null) return null
     val on = state.nextChange ?: return null
     val from = on.minusMinutes(ua.svetlo.monitor.data.EARLY_ON_MINUTES.toLong())
     return if (!now.isBefore(from)) tr("Світло можуть дати вже зараз, до графіка", "Свет могут дать уже сейчас, раньше графика", "Power may come back now, earlier than scheduled")
@@ -360,11 +414,12 @@ private fun EmergencyBlock(state: NowState, color: Color) {
 
 /** Упрощённая главная для режима крупного шрифта: контрастно, только главное. */
 @Composable
-private fun LargeHome(s: Settings, state: NowState, now: LocalDateTime, onAddresses: () -> Unit, onSchedule: () -> Unit, onDetail: () -> Unit, backup: @Composable () -> Unit = {}) {
+private fun LargeHome(s: Settings, state: NowState, now: LocalDateTime, faultThen: LocalDateTime?, upcoming: HouseFault?, onAddresses: () -> Unit, onSchedule: () -> Unit, onDetail: () -> Unit, backup: @Composable () -> Unit = {}) {
     val c = Svetlo.colors
     val w = LocalWindow.current
     val bg = when {
         state.type == OutageType.Blackout -> Status.Black
+        state.fault != null -> if (state.type == OutageType.LocalFault) Color(0xFFB84A00) else Color(0xFF1D4ED8)
         state.type == OutageType.Emergency -> Color(0xFFB91C1F)
         state.regionOnly && state.type == OutageType.Stabilization -> Color(0xFF8A6A00)
         state.regionOnly && state.type == OutageType.None -> Color(0xFF1E8E57)
@@ -395,6 +450,7 @@ private fun LargeHome(s: Settings, state: NowState, now: LocalDateTime, onAddres
                 }, style = Type.display.copy(fontSize = 40.sp, lineHeight = 44.sp, fontWeight = FontWeight.ExtraBold), color = Color.White)
             }
             val line1 = when {
+                state.fault != null -> "${state.fault.title}. ${state.fault.untilText(now)}" + (faultThen?.let { " " + faultScheduleNote(it) + "." } ?: "")
                 state.lightOn == true && state.nextChange == null -> tr("Відключень за графіком більше немає", "Отключений по графику больше нет", "No more scheduled outages")
                 state.lightOn == false && state.nextChange == null -> tr("Коли увімкнуть, поки невідомо: графіка на завтра ще немає", "Когда включат, пока неизвестно: графика на завтра ещё нет", "Unknown when power returns: there is no schedule for tomorrow yet")
                 state.lightOn == true && state.nextMaybe && !state.schedulesSuspended -> tr("Можливо вимкнуть о ${state.nextChange?.hm()}", "Возможно выключат в ${state.nextChange?.hm()}", "Possibly off at ${state.nextChange?.hm()}")
@@ -412,6 +468,7 @@ private fun LargeHome(s: Settings, state: NowState, now: LocalDateTime, onAddres
                 Text(tr("Через ${formatDuration(between(now, it))}", "Через ${formatDuration(between(now, it))}", "In ${formatDuration(between(now, it))}"), style = Type.bodyBold.copy(fontSize = 22.sp, lineHeight = 28.sp), color = Color.White)
             }
         }
+        upcoming?.let { UpcomingRepairCard(it, now) }
         state.nextWindow?.takeIf { !state.schedulesSuspended || state.lightOn != null }?.let { (a, b) ->
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).border(3.dp, c.ink, RoundedCornerShape(28.dp)).padding(22.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 val openEnd = state.nextChange == null && state.lightOn == false
