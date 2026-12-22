@@ -119,13 +119,13 @@ object Reminders {
         }
         val fired = prefs.getStringSet("fired", emptySet())!!
         s.addresses.forEach { a ->
-            val faults = if (s.notifyFaults) repo.houseFaults(a.region, a.street, now) else null
+            val faults = repo.houseFaults(a.region, a.street, now)
             // Ремонт в доме: напоминаем о начале, как об отключении по графику.
             faults?.upcoming(now)?.let { f ->
                 val start = f.from!!; val end = f.to
                 val key = "${a.id}|${f.kind.wire}|$start"
                 val at = start.minusMinutes(s.remindMinutes.toLong())
-                if (s.remindMinutes > 0 && end != null) {
+                if (s.notifyFaults && s.remindMinutes > 0 && end != null) {
                     val fireAt = if (at.isAfter(now)) at else if (key !in fired) now.plusSeconds(5) else null
                     if (fireAt != null) add(fireAt, Reminder(Reminder.BEFORE, key, start, end, false, "${a.labelName} · ${f.title}", "", s.lang), quiet(s, fireAt))
                 }
@@ -200,6 +200,11 @@ object Reminders {
             // Точные будильники запрещены пользователем (Android 12) — хотя бы разрешаем срабатывание во сне.
             else -> am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, t, pi)
         }
+    }
+
+    fun faultAt(repo: OutageRepository, addresses: List<ua.svetlo.monitor.data.Address>, r: Reminder, now: LocalDateTime): Boolean {
+        val a = addresses.firstOrNull { it.id == r.key.substringBefore('|') } ?: return false
+        return repo.houseFaults(a.region, a.street, now)?.any { it.activeAt(now) } == true
     }
 
     private fun canExact(am: AlarmManager) = Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()
@@ -293,11 +298,19 @@ class AlarmReceiver : BroadcastReceiver() {
             Reliability.rescheduleLocal(ctx)  // график изменился: ставим напоминания по нему
             return
         }
+        // Авария могла появиться после того, как поставлен будильник: в этом доме свет ещё не вернут.
+        if (r.kind == Reminder.BACK && repo != null && faultNow(ctx, repo, r, now)) return
         if (r.kind == Reminder.BEFORE && r.key.isNotEmpty()) Reminders.markFired(ctx, r.key)
         r.text(now)?.let { (title, text) ->
             Notifications.show(ctx, intent.getIntExtra("id", 1), Notifications.REMIND, title, text, intent.getBooleanExtra("silent", false))
         }
     }
+}
+
+/** Идёт ли сейчас авария или ремонт в доме, о котором напоминание (id адреса — начало ключа). */
+private suspend fun faultNow(ctx: Context, repo: OutageRepository, r: Reminder, now: LocalDateTime): Boolean {
+    val s = (ctx.applicationContext as SvetloApp).settings.flow.first()
+    return Reminders.faultAt(repo, s.addresses, r, now)
 }
 
 /**
