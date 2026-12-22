@@ -40,7 +40,8 @@ def main():
         return
     idx = json.load(open(os.path.join(root, "regions.json")))
     # Сначала файлы областей, потом список: приложение не увидит новый hash раньше самого файла.
-    names = [f"{r['id']}.json" for r in idx["regions"] if os.path.exists(os.path.join(root, f"{r['id']}.json"))] + ["regions.json"]
+    names = [f"{r['id']}.json" for r in idx["regions"] if os.path.exists(os.path.join(root, f"{r['id']}.json"))]
+    names += [f"faults-{r['id']}.json" for r in idx["regions"] if r.get("faults")] + ["regions.json"]
     state_path = os.path.join(root, "..", ".uploaded.json")
     try:
         state = json.load(open(state_path))

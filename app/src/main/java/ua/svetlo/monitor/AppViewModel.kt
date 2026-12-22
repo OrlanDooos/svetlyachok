@@ -115,7 +115,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val after = store.flow.first()
             // Новая область — сразу скачиваем её график; изменились адреса или напоминания — перепланируем.
             if (after.addresses.map { it.region }.toSet() != before.addresses.map { it.region }.toSet()) refresh()
-            else if (after.addresses != before.addresses || after.selectedId != before.selectedId || after.remindMinutes != before.remindMinutes || after.notifyPowerBack != before.notifyPowerBack || after.quietNight != before.quietNight)
+            else if (after.addresses != before.addresses || after.selectedId != before.selectedId || after.remindMinutes != before.remindMinutes || after.notifyPowerBack != before.notifyPowerBack || after.notifyFaults != before.notifyFaults || after.quietNight != before.quietNight)
                 Reminders.reschedule(getApplication(), repo, after)
             // Виджет показывает выбранный адрес — перерисовываем сразу, а не при следующей фоновой проверке.
             if (after.selected != before.selected || after.lang != before.lang) Widget.updateAll(getApplication())

@@ -9,6 +9,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -27,6 +28,7 @@ import ua.svetlo.monitor.MainActivity
 import ua.svetlo.monitor.R
 import ua.svetlo.monitor.SvetloApp
 import ua.svetlo.monitor.data.DataSource
+import ua.svetlo.monitor.data.DaySchedule
 import ua.svetlo.monitor.data.Feedback
 import ua.svetlo.monitor.data.I18n
 import ua.svetlo.monitor.data.OutageRepository
@@ -35,6 +37,8 @@ import ua.svetlo.monitor.data.Settings
 import ua.svetlo.monitor.data.Slot
 import ua.svetlo.monitor.data.hm
 import ua.svetlo.monitor.data.tr
+import ua.svetlo.monitor.data.upcoming
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.util.concurrent.TimeUnit
 
@@ -42,6 +46,7 @@ object Notifications {
     const val REMIND = "remind"
     const val CHANGES = "changes"
     const val EMERGENCY = "emergency"
+    const val FAULTS = "faults"
     const val UPDATES = "updates"
     const val FEEDBACK = "feedback"
     /** Extra интента: какой экран открыть по нажатию на уведомление (маршрут навигации). */
@@ -56,6 +61,7 @@ object Notifications {
         nm.createNotificationChannel(NotificationChannel(REMIND, tr("Нагадування про відключення", "Напоминания об отключениях", "Outage reminders"), NotificationManager.IMPORTANCE_HIGH))
         nm.createNotificationChannel(NotificationChannel(CHANGES, tr("Зміни графіка", "Изменения графика", "Schedule changes"), NotificationManager.IMPORTANCE_DEFAULT))
         nm.createNotificationChannel(NotificationChannel(EMERGENCY, tr("Аварійні відключення", "Аварийные отключения", "Emergency outages"), NotificationManager.IMPORTANCE_HIGH))
+        nm.createNotificationChannel(NotificationChannel(FAULTS, tr("Аварії та ремонти за адресою", "Аварии и ремонты по адресу", "Faults and repairs at your address"), NotificationManager.IMPORTANCE_HIGH))
         nm.createNotificationChannel(NotificationChannel(UPDATES, tr("Оновлення застосунку", "Обновления приложения", "App updates"), NotificationManager.IMPORTANCE_DEFAULT))
         nm.createNotificationChannel(NotificationChannel(FEEDBACK, tr("Відповіді на відгуки", "Ответы на отзывы", "Feedback replies"), NotificationManager.IMPORTANCE_DEFAULT))
     }
@@ -91,23 +97,39 @@ data class OffWindow(val start: LocalDateTime, val end: LocalDateTime, val maybe
 object Reminders {
     private const val PREFS = "reminders"
 
+    /** Зовут и фоновая проверка, и открытое приложение: без блокировки они путали будильники друг друга. */
+    @Synchronized
     fun reschedule(ctx: Context, repo: OutageRepository, s: Settings) {
         I18n.lang = s.lang
         val am = ctx.getSystemService(AlarmManager::class.java) ?: return
         val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         // Снимаем старые будильники.
         prefs.getStringSet("ids", emptySet())!!.forEach { id ->
-            am.cancel(PendingIntent.getBroadcast(ctx, id.toInt(), Intent(ctx, AlarmReceiver::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_NO_CREATE) ?: return@forEach)
+            // До 1.18.4 будильники различались только номером — такие тоже снимаем.
+            val i = Intent(ctx, AlarmReceiver::class.java).apply { if (id.toIntOrNull() == null) data = Uri.parse(id) }
+            am.cancel(PendingIntent.getBroadcast(ctx, id.toIntOrNull() ?: 0, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_NO_CREATE) ?: return@forEach)
         }
         val ids = mutableSetOf<String>()
         if (!s.onboarded) { prefs.edit().putStringSet("ids", ids).apply(); return }
         val now = LocalDateTime.now(DataSource.Kyiv)
-        var code = 1000
         fun add(at: LocalDateTime, r: Reminder?, silent: Boolean) {
-            set(ctx, am, code, at, r, silent); ids += code.toString(); code++
+            // Свой адрес у каждого будильника: новый не подменяет чужой, даже если тот уже срабатывает.
+            val uri = "svetlo:" + if (r == null) "edge/$at" else "${r.kind}/${Uri.encode(r.key)}"
+            set(ctx, am, uri, at, r, silent); ids += uri
         }
         val fired = prefs.getStringSet("fired", emptySet())!!
         s.addresses.forEach { a ->
+            val faults = if (s.notifyFaults) repo.houseFaults(a.region, a.street, now) else null
+            // Ремонт в доме: напоминаем о начале, как об отключении по графику.
+            faults?.upcoming(now)?.let { f ->
+                val start = f.from!!; val end = f.to
+                val key = "${a.id}|${f.kind.wire}|$start"
+                val at = start.minusMinutes(s.remindMinutes.toLong())
+                if (s.remindMinutes > 0 && end != null) {
+                    val fireAt = if (at.isAfter(now)) at else if (key !in fired) now.plusSeconds(5) else null
+                    if (fireAt != null) add(fireAt, Reminder(Reminder.BEFORE, key, start, end, false, "${a.labelName} · ${f.title}", "", s.lang), quiet(s, fireAt))
+                }
+            }
             val mode = repo.summary(a.region)?.mode ?: RegionMode.Unknown
             // При аварийных график показываем, значит и напоминаем по нему (с пометкой). При блэкауте графиков нет.
             if (mode != RegionMode.Schedule && mode != RegionMode.Emergency) return@forEach
@@ -122,11 +144,13 @@ object Reminders {
                     // напоминаем сразу, но один раз: Sync пересобирает будильники каждые 15 минут.
                     val fireAt = if (at.isAfter(now)) at else if (key !in fired) now.plusSeconds(5) else null
                     if (fireAt != null) {
-                        add(fireAt, Reminder(Reminder.BEFORE, key, w.start, w.end, w.maybe, who, note, s.lang), quiet(s, fireAt))
+                        add(fireAt, Reminder(Reminder.BEFORE, key, w.start, w.end, w.maybe, who, note, s.lang, a.region, a.queue), quiet(s, fireAt))
                     }
                 }
-                if (s.notifyPowerBack && !w.maybe && w.end.isAfter(now)) {
-                    add(w.end, Reminder(Reminder.BACK, "", w.start, w.end, false, who, note, s.lang), quiet(s, w.end))
+                // В доме авария, и к концу окна её ещё не обещают устранить: «світло мають увімкнути» было бы неправдой.
+                val broken = faults?.any { it.activeAt(w.end) } == true
+                if (s.notifyPowerBack && !w.maybe && !broken && w.end.isAfter(now)) {
+                    add(w.end, Reminder(Reminder.BACK, "${a.id}|${a.queue}|${w.end}", w.start, w.end, false, who, note, s.lang, a.region, a.queue), quiet(s, w.end))
                 }
             }
         }
@@ -160,10 +184,11 @@ object Reminders {
         return out.filter { it.end.isAfter(now) }
     }
 
-    private fun set(ctx: Context, am: AlarmManager, code: Int, at: LocalDateTime, r: Reminder?, silent: Boolean) {
-        val i = Intent(ctx, AlarmReceiver::class.java).putExtra("silent", silent).putExtra("id", code)
+    private fun set(ctx: Context, am: AlarmManager, uri: String, at: LocalDateTime, r: Reminder?, silent: Boolean) {
+        val i = Intent(ctx, AlarmReceiver::class.java).setData(Uri.parse(uri)).putExtra("silent", silent)
+            .putExtra("id", 1000 + (uri.hashCode() and 0x3fffffff))  // номера до 1000 заняты другими уведомлениями
         r?.put(i)
-        val pi = PendingIntent.getBroadcast(ctx, code, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val pi = PendingIntent.getBroadcast(ctx, 0, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val t = at.atZone(DataSource.Kyiv).toInstant().toEpochMilli()
         when {
             // Перекраска виджета: точность не нужна, будить телефон ради неё не стоит.
@@ -195,10 +220,23 @@ object Reminders {
  * Напоминание об окне отключения. Текст собирается в момент срабатывания: если будильник всё же опоздал,
  * пишем не «через 15 хв», а сколько осталось на самом деле или что отключение уже началось.
  */
-data class Reminder(val kind: String, val key: String, val start: LocalDateTime, val end: LocalDateTime, val maybe: Boolean, val who: String, val note: String, val lang: ua.svetlo.monitor.data.Lang) {
+data class Reminder(val kind: String, val key: String, val start: LocalDateTime, val end: LocalDateTime, val maybe: Boolean, val who: String, val note: String, val lang: ua.svetlo.monitor.data.Lang, val region: String = "", val queue: String = "") {
     fun put(i: Intent) {
         i.putExtra("kind", kind).putExtra("key", key).putExtra("start", start.toString()).putExtra("end", end.toString())
             .putExtra("maybe", maybe).putExtra("who", who).putExtra("note", note).putExtra("lang", lang.name)
+            .putExtra("region", region).putExtra("queue", queue)
+    }
+
+    /**
+     * Верно ли напоминание по графику, который есть сейчас. График мог измениться после того, как будильник поставлен.
+     * «Світло мають увімкнути» — только если свет по графику уже есть: иначе уведомление обманывает
+     * (отключение продлили, а в полночь — графика на новый день ещё нет). Напоминание о начале при неизвестном
+     * графике показываем: лишнее предупреждение лучше пропущенного.
+     */
+    fun stillTrue(now: LocalDateTime, day: (LocalDate) -> DaySchedule?): Boolean {
+        fun slot(t: LocalDateTime) = day(t.toLocalDate())?.takeIf { it.known && !it.forecast }?.slots?.getOrNull(t.hour * 2 + t.minute / 30)
+        if (kind == BACK) return !now.isBefore(end.minusMinutes(1)) && slot(maxOf(now, end)) == Slot.On
+        return slot(start) != Slot.On
     }
 
     /** Заголовок и текст на момент [now]; null — показывать уже нечего (окно закончилось). */
@@ -229,7 +267,8 @@ data class Reminder(val kind: String, val key: String, val start: LocalDateTime,
             return runCatching {
                 Reminder(kind, i.getStringExtra("key") ?: "", LocalDateTime.parse(i.getStringExtra("start")), LocalDateTime.parse(i.getStringExtra("end")),
                     i.getBooleanExtra("maybe", false), i.getStringExtra("who") ?: "", i.getStringExtra("note") ?: "",
-                    ua.svetlo.monitor.data.Lang.valueOf(i.getStringExtra("lang") ?: "Uk"))
+                    ua.svetlo.monitor.data.Lang.valueOf(i.getStringExtra("lang") ?: "Uk"),
+                    i.getStringExtra("region") ?: "", i.getStringExtra("queue") ?: "")
             }.getOrNull()
         }
     }
@@ -237,13 +276,27 @@ data class Reminder(val kind: String, val key: String, val start: LocalDateTime,
 
 class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
-        Reminder.from(intent)?.let { r ->
-            if (r.kind == Reminder.BEFORE && r.key.isNotEmpty()) Reminders.markFired(ctx, r.key)
-            r.text(LocalDateTime.now(DataSource.Kyiv))?.let { (title, text) ->
-                Notifications.show(ctx, intent.getIntExtra("id", 1), Notifications.REMIND, title, text, intent.getBooleanExtra("silent", false))
-            }
+        val r = Reminder.from(intent)
+        val pending = goAsync()  // график читается с диска
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            try {
+                runCatching { if (r != null) remind(ctx, r, intent) }
+                runCatching { Widget.updateAll(ctx) }
+            } finally { pending.finish() }
         }
-        Widget.updateAll(ctx)
+    }
+
+    private suspend fun remind(ctx: Context, r: Reminder, intent: Intent) {
+        val now = LocalDateTime.now(DataSource.Kyiv)
+        val repo = (ctx.applicationContext as? SvetloApp)?.repository
+        if (!r.stillTrue(now) { d -> if (r.region.isEmpty()) null else repo?.schedule(r.region, r.queue, d) }) {
+            Reliability.rescheduleLocal(ctx)  // график изменился: ставим напоминания по нему
+            return
+        }
+        if (r.kind == Reminder.BEFORE && r.key.isNotEmpty()) Reminders.markFired(ctx, r.key)
+        r.text(now)?.let { (title, text) ->
+            Notifications.show(ctx, intent.getIntExtra("id", 1), Notifications.REMIND, title, text, intent.getBooleanExtra("silent", false))
+        }
     }
 }
 
@@ -303,7 +356,9 @@ object Sync {
                     silent = quiet(s, now))
             }
         }
-        Reminders.reschedule(ctx, repo, s)
+        FaultAlerts.check(ctx, repo, s, now, quiet(s, now))
+        // Пока качали график, человек мог поменять адрес или напоминания — берём настройки заново.
+        Reminders.reschedule(ctx, repo, app.settings.flow.first())
         Widget.updateAll(ctx)
         true
     }

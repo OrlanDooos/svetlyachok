@@ -61,8 +61,9 @@ object Feedback {
 
     /** Что приложение показывает для адреса сейчас — чтобы по отзыву «графік не той» сразу было видно, о чём речь. */
     fun context(repo: OutageRepository, a: Address, now: LocalDateTime): Map<String, String> {
-        val st = repo.now(a.region, a.queue, now)
+        val st = repo.now(a, now)
         val status = when {
+            st.fault != null -> "${st.fault.title}. ${st.fault.untilText(now)}"
             st.lightOn == true && st.nextChange != null -> tr("світло є, вимкнуть о ${st.nextChange.hm()}", "свет есть, выключат в ${st.nextChange.hm()}", "power on, off at ${st.nextChange.hm()}")
             st.lightOn == true -> tr("світло є, відключень немає", "свет есть, отключений нет", "power on, no outages")
             st.lightOn == false && st.nextChange != null -> tr("світла немає, увімкнуть о ${st.nextChange.hm()}", "света нет, включат в ${st.nextChange.hm()}", "no power, back on at ${st.nextChange.hm()}")

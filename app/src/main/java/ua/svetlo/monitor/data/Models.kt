@@ -110,6 +110,8 @@ data class NowState(
     val windowMaybe: Boolean = false,
     /** График на завтра опубликован. false и nextChange == null — когда сменится, пока неизвестно. */
     val tomorrowKnown: Boolean = true,
+    /** Авария или ремонт именно в этом доме (список облэнерго). Тогда lightOn = false, nextChange — обещанный срок. */
+    val fault: HouseFault? = null,
 )
 
 data class RegionStatus(

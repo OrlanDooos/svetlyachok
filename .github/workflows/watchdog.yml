@@ -18,7 +18,7 @@ jobs:
       - name: Data
         run: |
           git fetch --depth 1 origin data
-          mkdir -p /tmp/data && git --work-tree=/tmp/data checkout origin/data -- v1/regions.json $(git ls-tree --name-only origin/data v1/ | grep '\.json$') && git reset -q
+          mkdir -p /tmp/data && git --work-tree=/tmp/data checkout origin/data -- v1/regions.json $(git ls-tree --name-only origin/data v1/ | grep '\.json$') $(git ls-tree --name-only origin/data v1/maps/ | grep '\.json$') && git reset -q
       - name: Check
         env:
           GITHUB_TOKEN: ${{ github.token }}

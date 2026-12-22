@@ -692,6 +692,7 @@ private fun BuildingPanel(
             Pill(label, bg = c.surface2, fg = c.ink, border = null, dot = col)
         }
     }
+    HouseFaultNote(repo.houseFaults(city.region, address, now), now)
     if (qs != null) {
         if (qs.size == 1) {
             val st = repo.now(city.region, qs[0], now)

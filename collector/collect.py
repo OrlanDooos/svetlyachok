@@ -14,6 +14,7 @@ import html
 import json
 import os
 import re
+import unicodedata
 import struct
 import subprocess
 import tempfile
@@ -76,18 +77,94 @@ def norm_queue(q):
 EMERGENCY_ON = re.compile(
     r"(?<!не )(запроваджено|запроваджені|запроваджуються|застосовано|застосовані|застосовуються|застосовуватимуться|введено|введені|вводяться|"
     r"діють|діятимуть|діяти|тривають)\s+(\S+\s+){0,3}?"
-    r"(графік\w*\s+аварійних|аварійні\s+відключення|екстрені\s+відключення|гав\b|сгав\b)")
+    r"(графік\w*\s+аварійних|аварійні\s+відключення|екстрені\s+відключення|гав\b|сгав\b)"
+    # Сумиобленерго: «графіки аварійних відключень застосовано в повному обсязі», «ГАВ на Сумщині введені».
+    r"|(графік\w*\s+аварійних\s+відключень|\bс?гав\b)[^.!?\n]{0,40}?(?<!не)\s(застосовано|застосовані|введено|введені|запроваджено|запроваджені|діють)\b"
+    # «заміна черг за ГАВ: знеструмлені 6-10 черги» — ГАВ продолжаются, меняются только очереди.
+    r"|заміна\s+(черг\w*|споживачів)\s+(за|по)\s+с?гав\b")
 EMERGENCY_OFF = re.compile(
     r"((скасован\w*|відмінен\w*|припинен\w*|завершено)\s+(\S+\s+){0,3}?(гав\b|графік\w*\s+аварійних|аварійн\w*\s+відключ|екстрен\w*\s+відключ))"
-    r"|((гав|аварійні відключення|екстрені відключення)\s+(скасовано|скасовані|не застосовуються|не діють|припинено))"
+    r"|((\bгав|аварійні відключення|екстрені відключення)\s+(скасовано|скасовані|не застосовуються|не діють|припинено))"
     r"|(повернення до (графіків погодинних|гпв)\s+(відбулося|здійснено))|(повертаємося до (графіків погодинних|гпв))"
-    r"|(повернулис[ья] до (графіків погодинних|гпв))")
+    r"|(повернулис[ья] до (графіків погодинних|гпв))"
+    r"|((графік\w*\s+аварійних\s+відключень|\bгав\b)(?:(?!сгав)[^.]){0,60}?\s(скасован\w*|не\s+застосовуються|не\s+діють|припинен\w*))"
+    r"|((графік\w*\s+аварійних\s+відключень|\bгав\b)\s+(не\s+застосовуватим\w*|застосовуватис[ья]\s+не\s+буд\w+|не\s+буд\w+\s+застосов\w+))"
+    r"|(відміна\s+(10\s+черг\s+|усіх\s+черг\s+|всіх\s+черг\s+)?гав\b)")
+
+
+# Латинские буквы, похожие на кириллицу («aвaрiйнi» набрано с латиницей) → кириллица.
+LOOKALIKE = str.maketrans("aceiopxyk", "асеіорхук")
+# Корни слов, по которым определяем режим. В тексте допускаем удвоенные буквы («гграфіки»,
+# «аварійнні»), «и/i» вместо «і» и «й/и» — и приводим к правильному написанию.
+MODE_STEMS = ["графік", "аварійн", "відключ", "скасован", "запроваджен", "застосов", "екстрен",
+              "погодинн", "спеціальн", "припинен", "відмінен"]
+
+
+def _fuzzy_stem(stem):
+    alt = {"і": "[іиi]", "и": "[иіi]", "й": "[йиі]", "'": "['’ʼ`]?"}
+    return "".join(f"(?:{alt.get(ch, re.escape(ch))})+" for ch in stem)
+
+
+MODE_STEMS_RE = [(re.compile(r"(?<![а-яіїєґ])" + _fuzzy_stem(st)), st) for st in MODE_STEMS]
+
+
+def mode_text(text):
+    """Текст для поиска режима: нижний регистр, опечатки («гграфіки», латиница, лишние пробелы),
+    СГАВ — одним словом.
+
+    «Спеціальні графіки аварійних відключень (СГАВ) скасовані» — отмена только СГАВ, а не ГАВ:
+    ГАВ при этом обычно «продовжують діяти».
+    """
+    t = unicodedata.normalize("NFKC", text or "").lower()
+    t = re.sub(r"[\u00ad\u200b-\u200d\u2060\ufeff]", "", t)
+    t = re.sub(r"[’ʼ`´]", "'", t)
+    # латиница внутри кириллических слов
+    t = re.sub(r"\w+", lambda m: m.group(0).translate(LOOKALIKE) if re.search(r"[а-яіїєґ]", m.group(0)) else m.group(0), t)
+    t = re.sub(r"[ \t\u00a0]+", " ", t)
+    for rx, st in MODE_STEMS_RE:
+        t = rx.sub(st, t)
+    t = re.sub(r"\bг+ав\b", "гав", t)
+    t = re.sub(r"\bс+г+ав\b", "сгав", t)
+    t = re.sub(r"\bспец\s?-?гав\b", "сгав", t)
+    t = re.sub(r"вимкнен", "відключен", t)
+    t = re.sub(r"(графік\w*)\s+аварійного\s+відключення", r"\1 аварійних відключень", t)
+    return re.sub(r"спеціальн\w*\s+графік\w*\s+аварійних\s+відключень(\s*\(сгав\))?", "сгав", t)
+
+
+# Пост говорит об аварийных отключениях, но не распознан ни как введение, ни как отмена — тревога в бот.
+MODE_MENTION = re.compile(r"\bс?гав\b|графік\w*\s+аварійн|(аварійн|екстрен)\w*\s+відключ")
+UNCLASSIFIED = {}
+# Предложение похоже на объявление, а не на статью («чому важливо…», «може призвести до аварійних відключень»).
+ANNOUNCE = re.compile(r"введен|вводят|запровадж|застосован|застосовуватим|застосовуют|скасов|відмін|припин|\bді(ють|ятимуть|є)\b|"
+                      r"знеструмл|заміна|поверн|\bз\s+\d{1,2}[:.]\d{2}|\bо\s+\d{1,2}[:.]\d{2}")
+ARTICLE = re.compile(r"\?|\b(чому|якщо|щоб|може|можуть|можливо|ризик\w*|зазвичай|нагада\w*|що таке|після|під час|щойно|як діяти|"
+                     r"означає|це|перелік|причин\w*|залежить|не лише|не тільки|вимушений)\b")
+# «відміна 5 черг ГАВ» — отменили часть очередей, остальные ещё отключены: режим не меняется.
+PARTIAL_OFF = re.compile(r"відміна\s+\d+\s+черг\s+гав\b")
+
+
+def looks_like_announcement(text):
+    for s in re.split(r"(?<=[.!?])\s+|\n+", text or ""):
+        t = mode_text(s)
+        if MODE_MENTION.search(t) and ANNOUNCE.search(t) and not ARTICLE.search(t) and not PARTIAL_OFF.search(t):
+            return True
+    return False
+
+
+def note_unclassified(when, text, where):
+    """Запоминает пост/предложение про аварийные, которое парсер не понял (для сторожа)."""
+    if looks_like_announcement(text) and not detect_mode(text) and not lifted(text):
+        key = hashlib.sha1(clean_text(text).encode()).hexdigest()[:10]
+        UNCLASSIFIED.setdefault(key, {"when": when.isoformat(), "where": where, "text": clean_text(text)[:700]})
 
 
 def detect_mode(text):
     """Режим по тексту объявления: emergency — аварийные отключения (ГАВ, графики могут не действовать)."""
-    t = (text or "").lower()
-    if re.search(r"(екстрені|аварійні)\s+відключення", t) and re.search(r"графік\w*\s+(тут\s+)?не\s+(працюють|діють|застосовуються)", t):
+    t = mode_text(text)
+    if re.search(r"(екстрені|аварійні)\s+відключення", t) and re.search(r"графік\w*\s+(тут\s+)?не\s+(працюють|діють|застосовуються)|не\s+діють\s+графік", t):
+        return "emergency"
+    # «В 12:27 відключаємо приєднання по ГАВ 1, 2, 3 чергу» — ГАВ применяют прямо сейчас.
+    if re.search(r"(відключа\w*|застосову\w*)[^.]{0,40}?\bпо\s+(гав\b|графік\w*\s+аварійних)", t) and not EMERGENCY_OFF.search(t):
         return "emergency"
     if EMERGENCY_ON.search(t) and not EMERGENCY_OFF.search(t):
         return "emergency"
@@ -98,7 +175,45 @@ def detect_mode(text):
 
 def lifted(text):
     """Объявление об отмене аварийных отключений."""
-    return bool(EMERGENCY_OFF.search((text or "").lower()))
+    return bool(EMERGENCY_OFF.search(mode_text(text)))
+
+
+# Аварийные, объявленные заранее («20 грудня з 16:00 до 20:00 будуть введені СГАВ»): режим включаем только на это время.
+# Пост к тому моменту может уйти из ленты, поэтому main() хранит их в файле области (planned).
+PLANNED = {"items": [], "lifted": None}
+PLANNED_ON = re.compile(r"\b(будуть|буде)\s+(\S+\s+){0,2}?(введен|запроваджен|застосован)\w*\s+(\S+\s+){0,2}?(с?гав\b|графік\w*\s+аварійних)")
+PLANNED_HOURS = 12  # конец не назван («починаючи з 23:00») — держим столько же, сколько обычное объявление
+
+
+def planned_emergency(text, when):
+    """{"from", "to", "at", "text"} для объявления с датой и временем начала; None — такого в посте нет."""
+    local = when.astimezone(KYIV)
+    for s in re.split(r"(?<=[.!?])\s+|\n+", text or ""):
+        t = mode_text(s)
+        if not PLANNED_ON.search(t):
+            continue
+        m = re.search(r"\bз\s+(\d{1,2})[:.](\d{2})(?:\s*(?:до|по|[-–—])\s*(\d{1,2})[:.](\d{2}))?", t)
+        date = find_date(s, local.year) or (local.date() + dt.timedelta(days=1) if "завтра" in t else local.date() if "сьогодні" in t else None)
+        if not m or not date:
+            continue
+        at = lambda h, mi: dt.datetime.combine(date, dt.time(0), KYIV) + dt.timedelta(hours=int(h), minutes=int(mi))
+        start = at(m.group(1), m.group(2))
+        end = at(m.group(3), m.group(4)) if m.group(3) else start + dt.timedelta(hours=PLANNED_HOURS)
+        if end <= start:
+            end += dt.timedelta(days=1)
+        if start <= local:
+            continue  # уже началось — обычное объявление
+        return {"from": start.isoformat(), "to": end.isoformat(), "at": local.isoformat(), "text": clean_text(text)[:600]}
+    return None
+
+
+def merge_planned(old, new, lifted_at, now):
+    """Будущие и текущие объявления: прошлый файл + новые посты, без отменённых и закончившихся."""
+    out = {}
+    for p in list(old or []) + list(new):
+        if dt.datetime.fromisoformat(p["to"]) > now and not (lifted_at and dt.datetime.fromisoformat(p["at"]) < lifted_at):
+            out[(p["from"], p["to"])] = p
+    return [out[k] for k in sorted(out)]
 
 
 # ------------------------------------------------------------------ DTEK (Київ, Київщина, Дніпро, Одеса)
@@ -285,16 +400,22 @@ def telegram_attention(posts, own, now=None):
     now = now or dt.datetime.now(KYIV)
     attention = None
     for when, text in posts:
-        if (now - when.astimezone(KYIV)) >= dt.timedelta(hours=12):
-            continue
-        low = text.lower()
-        named = oblasts_named(low)
+        named = oblasts_named(text.lower())
         if named and own not in named:
+            continue
+        plan = planned_emergency(text, when)
+        if plan:
+            PLANNED["items"].append(plan)
+            continue
+        if (now - when.astimezone(KYIV)) >= dt.timedelta(hours=12):
             continue
         if detect_mode(text):
             attention = clean_text(text)[:600]
         elif lifted(text):
             attention = None
+            PLANNED["lifted"] = max(filter(None, (PLANNED["lifted"], when)))
+        else:
+            note_unclassified(when, text, own)
     return attention
 
 
@@ -798,6 +919,102 @@ def parse_grid_boxes(words, xs, ys, queues=OCR_QUEUES):
     return res
 
 
+def color_rows(img, x0, x1, min_h=14):
+    """Плашки в столбце карточек x0…x1: [((x0, y0, x1, y1), отключение?)]. Оранжевый фон — отключение, зелёный —
+    «не застосовується». Текст внутри не мешает: строка — часть плашки, если цвет занимает больше половины ширины."""
+    px = img.convert("RGB").load()
+    def kind(p):
+        if p[0] > 235 and 190 < p[1] < 230 and 160 < p[2] < 212: return 1
+        return 2 if p[1] > p[0] + 6 and p[1] > 190 and p[1] > p[2] else 0
+    rows = [[kind(px[x, y]) for x in range(x0, x1)] for y in range(img.height)]
+    inrow = [sum(1 for k in r if k) * 2 > x1 - x0 for r in rows] + [False]
+    out, start = [], None
+    for y, on in enumerate(inrow):
+        if on and start is None: start = y
+        if not on and start is not None:
+            if y - start >= min_h:
+                ks = [k for r in rows[start:y] for k in r]
+                out.append(((x0, start, x1, y), ks.count(1) > ks.count(2)))
+            start = None
+    return out
+
+
+def read_time_lines(img, boxes):
+    """Интервал в каждой плашке [boxes]. Плашки вырезаем и ставим столбиком, распознаём 12 способами; интервал принят,
+    если его дали хотя бы 3 способа и вдвое больше, чем любой другой. None — хоть одна плашка не прочитана."""
+    from collections import Counter
+    from PIL import Image, ImageOps
+    red = img.convert("RGB").split()[0]  # в красном канале исчезают и оранжевый фон, и значок — остаётся текст
+    votes = [Counter() for _ in boxes]
+    for scale in (2, 3, 4):
+        crops = [red.crop((x0 + (x1 - x0) * 14 // 100, y0 + 2, x1 - 2, y1 - 2)) for x0, y0, x1, y1 in boxes]  # без значка слева
+        crops = [c.resize((c.width * scale, c.height * scale), Image.LANCZOS) for c in crops]
+        crops = [ImageOps.autocontrast(c, cutoff=(0, 40)) for c in crops]  # прошедшие интервалы напечатаны бледно
+        step = max(c.height for c in crops) + 14 * scale
+        sheet = Image.new("L", (max(c.width for c in crops) + 40, step * len(crops) + 40), 255)
+        for i, c in enumerate(crops):
+            sheet.paste(c, (20, 20 + i * step))
+        for thr in (135, 150, 165, 180):
+            words = ocr_words(sheet, thr, invert=False, psm="6", width=sheet.width)
+            lines = [[] for _ in boxes]
+            for x, y, w, h, t in words:
+                i = int((y + h / 2 - 20) // step)
+                if 0 <= i < len(lines): lines[i].append((x, t))
+            for i, ws in enumerate(lines):
+                m = re.fullmatch(r"\D*([0-2]\d):?([0-5]\d)\D*([0-2]\d):?([0-5]\d)\D*", "".join(t for _, t in sorted(ws)))
+                if not m: continue
+                a, b = int(m[1]) * 60 + int(m[2]), int(m[3]) * 60 + int(m[4])
+                b = b or 1440
+                if 0 <= a < b <= 1440 and a % 30 == 0 and b % 30 == 0: votes[i][(a, b)] += 1
+    out = []
+    for c in votes:
+        top = c.most_common(2)
+        if not top or top[0][1] < 3 or (len(top) > 1 and top[0][1] < 2 * top[1][1]): return None
+        out.append(top[0][0])
+    return out
+
+
+def ocr_color_cards(img):
+    """Карточки Прикарпаттяобленерго: 4 столбца × 3 ряда, в каждой плашки «оранжевая — отключение с временем» и
+    «зелёная — не застосовується». Число отключений знаем по цвету, поэтому потерянная строка не превращается
+    в «отключений нет». None — картинка не такая или прочитана не полностью."""
+    from statistics import median
+    # Номера карточек (1.1 … 6.2 по порядку) задают сетку 4 × 3. Каждый номер должен стоять на своём месте.
+    seen, dates = {}, []
+    for thr in (110, 150, 180):
+        for x, y, w, h, t in ocr_words(img, thr, channel=0, invert=False, width=2400):
+            m = re.search(r"(\d{2})\.(\d{2})\.(20\d{2})", t)
+            if m and y < img.height * 0.2: dates.append(f"{m[3]}-{m[2]}-{m[1]}")
+            m = re.fullmatch(r"([1-6])\.?([12])", t)
+            if m: seen.setdefault(OCR_QUEUES.index(f"{m[1]}.{m[2]}"), []).append((x, y))
+    pos = {i: (median(x for x, _ in v), median(y for _, y in v)) for i, v in seen.items()}
+    colx = {c: median(pos[i][0] for i in pos if i % 4 == c) for c in {i % 4 for i in pos}}
+    rowy = {r: median(pos[i][1] for i in pos if i // 4 == r) for r in {i // 4 for i in pos}}
+    if len(colx) < 4 or len(rowy) < 3 or not rowy[0] < rowy[1] < rowy[2] \
+            or sum(abs(x - colx[i % 4]) < 12 and abs(y - rowy[i // 4]) < 12 for i, (x, y) in pos.items()) < 9:
+        return None
+    step = (colx[3] - colx[0]) / 3
+    if step < 80 or any(abs(colx[c] - colx[0] - step * c) > 12 for c in colx):
+        return None
+    order = [[] for _ in OCR_QUEUES]
+    for c in range(4):
+        for b, off in color_rows(img, int(colx[c]) + 3, min(img.width, int(colx[c] + step * 0.88))):
+            r = sum(b[1] > rowy[k] for k in range(3)) - 1
+            if r >= 0: order[r * 4 + c].append((b, off))
+    # У каждой карточки есть плашка; «не застосовується» бывает только одна.
+    if any(not card or (len(card) > 1 and not all(o for _, o in card)) for card in order) or not any(o for card in order for _, o in card):
+        return None
+    flat = [(i, b) for i, card in enumerate(order) for b, o in card if o]
+    times = read_time_lines(img, [b for _, b in flat])
+    if times is None:
+        return None
+    res = {q: [] for q in OCR_QUEUES}
+    for (i, _), t in zip(flat, times): res[OCR_QUEUES[i]].append(t)
+    if any(b[0] < a[1] for v in res.values() for a, b in zip(v, v[1:])):
+        return None  # интервалы внутри карточки идут по порядку и не пересекаются
+    return {"date": max(set(dates), key=dates.count) if dates else None, "queues": {q: ranges_day(v) for q, v in res.items()}}
+
+
 def ocr_available():
     import shutil
     try:
@@ -815,6 +1032,10 @@ def ocr_schedule(img_bytes, layout):
     from collections import Counter
     from PIL import Image
     img = Image.open(io.BytesIO(img_bytes))
+    if layout == "cards":
+        got = ocr_color_cards(img)
+        if got:
+            return got
     votes = {q: Counter() for q in OCR_QUEUES}
     dates = Counter()
     boxes = None
@@ -850,6 +1071,8 @@ def ocr_schedule(img_bytes, layout):
         against = max([m for r, m in reads[1:] if not set(map(tuple, r)) < set(map(tuple, best))], default=0)
         if n < 3 or n < 2 * against:
             return None
+        if not best and len(reads) > 1:
+            return None  # хоть один способ увидел отключение — «отключений нет» не показываем
         out[q] = ranges_day(best)
     return {"date": dates.most_common(1)[0][0] if dates else None, "queues": out}
 
@@ -873,6 +1096,9 @@ def telegram_photos(channel, hours=36):
     return sorted(out, key=lambda p: p[0])
 
 
+OCR_VER = "v2"  # поднять после правки распознавания: отвергнутые раньше картинки прочитаются заново
+
+
 def photo_region(channels, own, source, layout):
     """Область, где облэнерго публикует график картинкой в канале: распознаём (OCR) с проверкой.
     Без tesseract/Pillow или если распознать надёжно не удалось — остаётся только режим."""
@@ -887,14 +1113,15 @@ def photo_region(channels, own, source, layout):
                 if text and not GPV_POST.search(text):
                     continue
                 for u in urls:
-                    if u not in cache:
+                    key = f"{OCR_VER}|{u}"
+                    if key not in cache:
                         try:
-                            cache[u] = ocr_schedule(fetch_bytes(u), layout)
+                            cache[key] = ocr_schedule(fetch_bytes(u), layout)
                         except Exception as e:
                             log(f"  OCR {u[-30:]}: {e}")
-                            cache[u] = None
+                            cache[key] = None
                         _cache_save("ocr.json", dict(list(cache.items())[-200:]))
-                    got = cache[u]
+                    got = cache[key]
                     if not got:
                         continue
                     date = got["date"] or (post_schedules_date(text, when.astimezone(KYIV)) or [when.astimezone(KYIV).date()])[0]
@@ -1087,6 +1314,9 @@ def ukrenergo_attention(posts, own, own_posts=(), now=None):
         if age >= dt.timedelta(hours=UKRENERGO_HOURS) or age < dt.timedelta(0):
             continue
         sent = sentences(text)
+        for s in sent:
+            if not oblasts_named(s.lower()) or named_in(s, own):
+                note_unclassified(when, s, "Укренерго")
         # «…у Запорізькій та Дніпропетровській областях складно. … В обох регіонах продовжують діяти
         # аварійні відключення» — если в предложении области не названы, берём их из предыдущего.
         emerg = [(sent[i - 1] + " " + s if i and not oblasts_named(s.lower()) and not ALL_REGIONS.search(s.lower()) else s, s)
@@ -1207,6 +1437,7 @@ def main():
                 continue
         log(f"→ {rid}")
         try:
+            PLANNED.update(items=[], lifted=None)
             r = fn()
             old = json.load(open(path)) if os.path.exists(path) else {}
             # История: прошлые дни берём из прошлого файла, чтобы считать статистику за неделю.
@@ -1216,11 +1447,17 @@ def main():
             merged.update(r["days"])
             r["days"] = {k: v for k, v in sorted(merged.items()) if k >= (today - dt.timedelta(days=8)).isoformat()}
             cur = {k: v for k, v in r["days"].items() if k >= today.isoformat()}
-            mode = detect_mode(r.get("attention")) or ("schedule" if any(("0" in s) for d in cur.values() for s in d.values()) else ("none" if cur else (r.get("modeHint") or "unknown")))
+            planned = merge_planned(old.get("planned"), PLANNED["items"], PLANNED["lifted"], now)
+            active = next((p for p in planned if dt.datetime.fromisoformat(p["from"]) <= now), None)
+            if active and not detect_mode(r.get("attention")):
+                r["attention"] = active["text"]
+            mode = ("emergency" if active else None) or detect_mode(r.get("attention")) or ("schedule" if any(("0" in s) for d in cur.values() for s in d.values()) else ("none" if cur else (r.get("modeHint") or "unknown")))
             body = {"id": rid, "name": name, "operator": operator, "source": r["source"], "mode": mode,
                     "attention": r.get("attention"), "updatedAtSource": r.get("updatedAtSource"), "days": r["days"],
                     "week": r.get("week") or {}, "queueSchedules": bool(r["days"]) or not r.get("modeOnly"),
                     "sourceNote": r.get("sourceNote")}
+            if planned:
+                body["planned"] = planned
             h = hashlib.sha1(json.dumps(body, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:12]
             changed = old.get("hash") != h
             body.update({"hash": h, "changedAt": now.isoformat(timespec="seconds") if changed else old.get("changedAt"),
@@ -1237,8 +1474,22 @@ def main():
             p = prev.get(rid, {"id": rid, "name": name, "operator": operator, "mode": "unknown", "queues": []})
             p.update({"ok": False, "error": str(e)[:200]})
             index.append(p)
+    # Аварии и ремонты по домам — отдельный файл; в списке областей только его хеш и время проверки.
+    # loop.sh до перезапуска может не знать о faults.py: графики важнее, поэтому ошибка здесь не мешает.
+    if not only or "zaporizhia" in only:
+        try:
+            import faults
+            for rid, info in faults.update(OUT, now, log).items():
+                for r in index:
+                    if r["id"] == rid:
+                        r["faults"] = info
+        except Exception as e:
+            log(f"  ошибка аварий: {e}")
     json.dump({"generatedAt": now.isoformat(timespec="seconds"), "regions": index},
               open(idx_path, "w"), ensure_ascii=False, indent=1)
+    # Посты про аварийные, которые парсер не понял: сторож пришлёт их в Telegram (через issue).
+    if not only:
+        json.dump(UNCLASSIFIED, open(os.path.join(OUT, "unclassified.json"), "w"), ensure_ascii=False, indent=1)
     import addresses
     addresses.update(OUT, now, log)
 

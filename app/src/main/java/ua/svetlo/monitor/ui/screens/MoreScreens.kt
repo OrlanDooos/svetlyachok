@@ -76,6 +76,7 @@ import androidx.compose.ui.unit.sp
 import ua.svetlo.monitor.data.Address
 import ua.svetlo.monitor.data.MapAssets
 import ua.svetlo.monitor.data.OutageRepository
+import ua.svetlo.monitor.data.now
 import ua.svetlo.monitor.data.OutageType
 import ua.svetlo.monitor.data.Settings
 import ua.svetlo.monitor.data.between
@@ -219,6 +220,7 @@ fun MoreScreen(s: Settings, nav: (String) -> Unit, update: ((Settings) -> Settin
 @Composable
 fun stateLook(st: ua.svetlo.monitor.data.NowState): Pair<Color, String> = when {
     st.type == OutageType.Blackout -> Status.Black to tr("Блекаут", "Блэкаут", "Blackout")
+    st.fault != null -> (if (st.type == OutageType.LocalFault) Status.Orange else Status.Blue) to (if (st.type == OutageType.LocalFault) tr("Аварія", "Авария", "Fault") else tr("Ремонт", "Ремонт", "Repair"))
     st.type == OutageType.Emergency -> Status.Red to tr("Аварійні", "Аварийные", "Emergency")
     st.lightOn == null -> Status.NoData to tr("Немає графіка", "Нет графика", "No schedule")
     st.lightOn -> Status.Green to tr("Світло є", "Свет есть", "Power on")
@@ -235,7 +237,7 @@ fun AddressesScreen(repo: OutageRepository, s: Settings, now: LocalDateTime, onB
     ScreenColumn {
         BackHeader(tr("Мої адреси", "Мои адреса", "My addresses"), tr("Світло у вас і в близьких", "Свет у вас и у близких", "Power for you and your loved ones"), onBack)
         s.addresses.forEach { a ->
-            val st = repo.now(a.region, a.queue, now)
+            val st = repo.now(a, now)
             val on = a.id == s.selectedId
             if (editing?.id == a.id) {
                 AddressEditor(repo, a, onCancel = { editing = null }) { na -> update { it.copy(addresses = it.addresses.map { x -> if (x.id == a.id) na else x }) }; editing = null }
@@ -404,6 +406,8 @@ fun NotifScreen(s: Settings, onBack: () -> Unit, update: ((Settings) -> Settings
             Box(Modifier.fillMaxWidth().height(1.dp).background(c.divider))
             ToggleRow(tr("Аварійні відключення", "Аварийные отключения", "Emergency outages"), tr("Навіть у тихі години", "Даже в тихие часы", "Even during quiet hours"), s.notifyEmergency, { v -> update { it.copy(notifyEmergency = v) } })
             Box(Modifier.fillMaxWidth().height(1.dp).background(c.divider))
+            ToggleRow(tr("Аварії та ремонти за адресою", "Аварии и ремонты по адресу", "Faults and repairs at your address"), tr("Поки що лише місто Запоріжжя", "Пока только город Запорожье", "Zaporizhzhia city only for now"), s.notifyFaults, { v -> update { it.copy(notifyFaults = v) } })
+            Box(Modifier.fillMaxWidth().height(1.dp).background(c.divider))
             ToggleRow(tr("Тихі години 23:00–07:00", "Тихие часы 23:00–07:00", "Quiet hours 23:00–07:00"), tr("Без звуку, крім аварійних", "Без звука, кроме аварийных", "Silent, except emergency"), s.quietNight, { v -> update { it.copy(quietNight = v) } })
         }
         Text(tr("Нагадування ставимо точним будильником, вони спрацьовують і коли телефон спить. Графіки перевіряємо кожні 15 хвилин.",
@@ -456,7 +460,7 @@ fun SourcesScreen(repo: OutageRepository, onBack: () -> Unit) {
 @Composable
 fun WidgetsScreen(repo: OutageRepository, s: Settings, now: LocalDateTime, onBack: () -> Unit) {
     val c = Svetlo.colors
-    val st = repo.now(s.selected.region, s.selected.queue, now)
+    val st = repo.now(s.selected, now)
     val today = repo.schedule(s.selected.region, s.selected.queue, now.toLocalDate())
     val (col, label) = stateLook(st)
     ScreenColumn {

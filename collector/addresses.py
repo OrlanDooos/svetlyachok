@@ -311,7 +311,6 @@ ADDR_SOURCES = {
 
 
 KEEP_VER = 2  # версия логики keep_missing: файл другой версии пересобирается сразу
-KEEP_DAYS = 30  # столько держим дом, пропавший из официальных списков, с его последней официальной подочередью
 
 
 def keep_missing(streets, old, today, log=print):
@@ -319,25 +318,22 @@ def keep_missing(streets, old, today, log=print):
 
     Таблицы Запоріжжяобленерго правят вручную: 02.12 таблицы 4.2 и 5.2 стали пустыми (остался заголовок),
     03.12 из 3.2 пропала половина домов — при этом графики для этих подочередей публикуются как раньше.
-    Дом физически никуда не делся, а на карте он становился серым. Поэтому дом пропадает из нашего файла,
-    только если он KEEP_DAYS дней подряд отсутствует в списках. Если дом появился в другой подочереди —
+    Дом физически никуда не делся, а на карте он становился серым. Поэтому держим последнюю официальную
+    подочередь без срока, пока облэнерго не даст дому другую: 10.12 из таблиц пропало ещё 22 тыс. домов, и они
+    не вернулись (решение Романа 22.12; раньше держали 30 дней). Дом появился в другой подочереди —
     берём новую (официальную) сразу. Возвращает {улица: {дом: дата, с которой дома нет в списках}}.
     """
     if not old or not old.get("streets"):
         return {}
     prev_missing = old.get("missing") or {}
-    cutoff = (dt.date.fromisoformat(today) - dt.timedelta(days=KEEP_DAYS)).isoformat()
     fresh = {k: {h for hs in v["q"].values() for h in hs.split("|")} for k, v in streets.items()}
-    missing, kept, dropped = {}, 0, 0
+    missing, kept = {}, 0
     for key, s in old["streets"].items():
         for qs, hs in s.get("q", {}).items():
             for h in hs.split("|"):
                 if not h or h in fresh.get(key, ()):
                     continue
                 since = (prev_missing.get(key) or {}).get(h, today)
-                if since < cutoff:
-                    dropped += 1
-                    continue
                 st = streets.setdefault(key, {"n": s.get("n", key), "q": {}})
                 q = st["q"]
                 q[qs] = f"{q[qs]}|{h}" if q.get(qs) else h
@@ -346,8 +342,8 @@ def keep_missing(streets, old, today, log=print):
                 kept += 1
             if s.get("all") and key not in streets:
                 streets[key] = s
-    if kept or dropped:
-        log(f"  пропали из списков: {kept} домов оставлены с последней подочередью, {dropped} убраны (>{KEEP_DAYS} дн.)")
+    if kept:
+        log(f"  пропали из списков: {kept} домов оставлены с последней подочередью")
     return missing
 
 

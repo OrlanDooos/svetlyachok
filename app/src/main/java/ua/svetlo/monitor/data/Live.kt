@@ -45,6 +45,8 @@ enum class RegionMode { Schedule, Emergency, Blackout, None, Unknown;
 data class RegionSummary(
     val id: String, val name: String, val operator: String, val mode: RegionMode, val ok: Boolean,
     val hash: String?, val changedAt: OffsetDateTime?, val checkedAt: OffsetDateTime?, val avgOffMinutesToday: Int?, val queues: List<String>,
+    /** Список аварий по домам (faults-{id}.json): его хеш и когда сборщик его проверял. */
+    val faultsHash: String? = null, val faultsCheckedAt: OffsetDateTime? = null,
 )
 
 data class RegionData(
@@ -110,6 +112,15 @@ class ScheduleStore(private val dir: File) {
                     }.onSuccess { h -> if (have != null && have != h) changed += r.id }
                 }
             }
+            for (r in fresh) if (r.id in regionIds && r.faultsHash != null && faultIndex(r.id)?.hash != r.faultsHash) {
+                runCatching {
+                    val body = download("faults-${r.id}.json")
+                    FaultIndex.parse(body)
+                    val tmp = File(dir, "faults-${r.id}.json.tmp"); tmp.writeText(body); tmp.renameTo(File(dir, "faults-${r.id}.json"))
+                    synchronized(this@ScheduleStore) { faults.remove(r.id) }
+                    addresses(r.id)  // читаем список адресов здесь, а не на главном экране: он большой
+                }
+            }
             synchronized(this@ScheduleStore) { summaries = fresh; regions.clear() }
             lastError = null
         } catch (e: Exception) {
@@ -117,6 +128,25 @@ class ScheduleStore(private val dir: File) {
         }
         _version.value = _version.value + 1
         changed
+    }
+
+    private val faults = HashMap<String, FaultIndex?>()
+
+    private fun faultIndex(region: String): FaultIndex? = synchronized(this) {
+        if (!faults.containsKey(region)) faults[region] = runCatching { FaultIndex.parse(File(dir, "faults-$region.json").readText()) }.getOrNull()
+        faults[region]
+    }
+
+    /**
+     * Аварии по домам, если список свежий на момент [at]. Старому не верим: свет могли уже дать.
+     * Файл качаем, только когда список изменился, поэтому время проверки берём из списка областей (хеш тот же).
+     */
+    fun faults(region: String, at: LocalDateTime): FaultIndex? {
+        val idx = faultIndex(region) ?: return null
+        val sum = summaries().firstOrNull { it.id == region }
+        val checked = (if (sum?.faultsHash == idx.hash) sum?.faultsCheckedAt else null) ?: idx.checkedAt ?: return null
+        val age = java.time.Duration.between(checked.atZoneSameInstant(DataSource.Kyiv).toLocalDateTime(), at)
+        return idx.takeIf { age < FaultsMaxAge }
     }
 
     private val addr = HashMap<String, AddressIndex?>()
@@ -200,7 +230,7 @@ class ScheduleStore(private val dir: File) {
     fun put(name: String, json: String) {
         File(dir, name).apply { parentFile?.mkdirs() }.writeText(json)
         File(dir, name.removeSuffix(".json") + ".hash").delete()
-        synchronized(this) { summaries = null; regions.clear(); addr.clear() }
+        synchronized(this) { summaries = null; regions.clear(); addr.clear(); faults.clear() }
         _version.value = _version.value + 1
     }
 
@@ -225,6 +255,8 @@ class ScheduleStore(private val dir: File) {
         runCatching { parseRegion(File(dir, "$id.json").readText()) }.getOrNull()
 
     companion object {
+        private val FaultsMaxAge = java.time.Duration.ofHours(3)
+
         private fun time(o: JSONObject, k: String) = o.optString(k).takeIf { it.isNotEmpty() && it != "null" }?.let { runCatching { OffsetDateTime.parse(it) }.getOrNull() }
 
         fun parseSummaries(json: String): List<RegionSummary> {
@@ -232,11 +264,13 @@ class ScheduleStore(private val dir: File) {
             return (0 until arr.length()).map { i ->
                 val o = arr.getJSONObject(i)
                 val q = o.optJSONArray("queues")
+                val f = o.optJSONObject("faults")
                 RegionSummary(
                     o.getString("id"), o.optString("name"), o.optString("operator"), RegionMode.of(o.optString("mode")), o.optBoolean("ok"),
                     o.optString("hash").ifEmpty { null }, time(o, "changedAt"), time(o, "checkedAt"),
                     if (o.isNull("avgOffMinutesToday")) null else o.optInt("avgOffMinutesToday"),
                     if (q == null) emptyList() else (0 until q.length()).map { q.getString(it) },
+                    faultsHash = f?.optString("hash")?.ifEmpty { null }, faultsCheckedAt = f?.let { time(it, "checkedAt") },
                 )
             }
         }
@@ -273,6 +307,10 @@ class LiveRepository(val store: ScheduleStore) : OutageRepository {
     override suspend fun refreshAddresses(region: String) { store.refreshAddresses(region) }
     override suspend fun refreshMap(id: String) = store.refreshMap(id)
     override fun region(region: String) = store.region(region)
+    override fun houseFaults(region: String, address: String?, at: LocalDateTime): List<HouseFault>? {
+        val idx = store.faults(region, at) ?: return null
+        return if (address.isNullOrBlank()) emptyList() else idx.of(address, store.addresses(region))
+    }
 
     override fun queues(region: String): List<String> =
         summary(region)?.queues?.takeIf { it.isNotEmpty() } ?: DefaultQueues

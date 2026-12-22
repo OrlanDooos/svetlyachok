@@ -6,7 +6,7 @@
 set -u
 end=$(( $(date +%s) + ${LOOP_SECONDS:-20400} ))
 publish() {
-  # Карты домов собирает отдельная еженедельная задача (maps.yml) в ветку maps — добавляем их в data.
+  # Карты домов собирает отдельная ежедневная задача (maps.yml) в ветку maps — добавляем их в data.
   if git fetch -q --depth 1 origin maps 2>/dev/null; then
     rm -rf collector/out/v1/maps && mkdir -p collector/out/v1/maps
     git --work-tree=collector/out checkout origin/maps -- v1/maps 2>/dev/null && git reset -q
@@ -27,7 +27,7 @@ publish() {
 while :; do
   started=$(date +%s)
   # Берём свежий код сборщика из main: исправления начинают работать сразу, не дожидаясь нового запуска.
-  git fetch -q --depth 1 origin main 2>/dev/null && git checkout -q FETCH_HEAD -- collector/collect.py collector/addresses.py collector/upload.py collector/watchdog.py collector/addr_baseline 2>/dev/null && git reset -q
+  git fetch -q --depth 1 origin main 2>/dev/null && git checkout -q FETCH_HEAD -- collector/collect.py collector/addresses.py collector/faults.py collector/upload.py collector/watchdog.py collector/addr_baseline 2>/dev/null && git reset -q
   before=$(cat collector/out/v1/*.json 2>/dev/null | grep -o '"hash":"[0-9a-f]*"' | sort | md5sum)
   python3 collector/collect.py || echo "сборщик завершился с ошибкой"
   python3 collector/upload.py collector/out || echo "не удалось загрузить на сервер"
